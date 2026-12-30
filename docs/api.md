@@ -1,0 +1,103 @@
+# API
+
+The public API is served by Node.js. FastAPI is an internal dependency. Both use the same JSON envelopes.
+
+## Versioning
+
+| Surface                | Prefix              | Audience                           |
+| ---------------------- | ------------------- | ---------------------------------- |
+| Public application API | `/api/v1`           | Browser and other external clients |
+| Internal workflow API  | `/internal/v1`      | Node.js only                       |
+| Process probes         | `/health`, `/ready` | Docker, scripts, and orchestrators |
+
+Breaking changes add a new prefix. They do not change the meaning of an existing route.
+
+## Success
+
+```json
+{
+  "success": true,
+  "data": {}
+}
+```
+
+## Error
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "No route matches GET /api/v1/does-not-exist",
+    "requestId": "3f1c0b5e-6d2a-4f4e-9c1a-0b7e6a5d4c3b",
+    "details": null
+  }
+}
+```
+
+`requestId` is also returned as `X-Request-Id`.
+
+| Code                  | HTTP status | When                                      |
+| --------------------- | ----------- | ----------------------------------------- |
+| `BAD_REQUEST`         | 400         | Malformed JSON                            |
+| `UNAUTHORIZED`        | 401         | Missing or invalid internal token         |
+| `FORBIDDEN`           | 403         | Authenticated caller lacks permission     |
+| `NOT_FOUND`           | 404         | No matching route or record               |
+| `CONFLICT`            | 409         | Conflicting write                         |
+| `VALIDATION_ERROR`    | 422         | Request failed schema validation          |
+| `SERVICE_UNAVAILABLE` | 503         | Dependency required for readiness is down |
+| `INTERNAL_ERROR`      | 500         | Unexpected failure                        |
+
+Unexpected failures do not return a stack trace. The server log records the sanitized message and the request id.
+
+Health probes are the exception to the error envelope. `/ready` returns the success envelope with HTTP `503` when a required dependency is down, because the payload is a status report rather than a failed call.
+
+## Node.js routes
+
+| Method | Path             | Response                                                                                |
+| ------ | ---------------- | --------------------------------------------------------------------------------------- |
+| `GET`  | `/health`        | Process is up. Does not check dependencies.                                             |
+| `GET`  | `/ready`         | `200` when MongoDB, Redis, and BullMQ are usable. Otherwise `503`.                      |
+| `GET`  | `/api/v1/health` | Always `200` when the process can answer. `data.status` is `ok`, `degraded`, or `down`. |
+
+`data.status` on the aggregated health route:
+
+| Value      | Meaning                                                           |
+| ---------- | ----------------------------------------------------------------- |
+| `ok`       | MongoDB, Redis, the queue, and the AI service are up              |
+| `degraded` | The data plane or the AI service is up, and the other side is not |
+| `down`     | Neither the data plane nor the AI service is fully up             |
+
+Example:
+
+```json
+{
+  "success": true,
+  "data": {
+    "service": "backend",
+    "status": "ok",
+    "version": "0.1.0",
+    "time": "2026-12-30T12:00:00.000Z",
+    "checks": {
+      "mongodb": { "status": "up", "latencyMs": 4 },
+      "redis": { "status": "up", "latencyMs": 1 },
+      "queue": { "status": "up", "name": "collabora-jobs", "worker": "not-registered" },
+      "aiService": { "status": "up", "latencyMs": 18 }
+    }
+  }
+}
+```
+
+`worker: "not-registered"` is expected in this phase.
+
+## FastAPI routes
+
+| Method | Path                  | Auth           | Response                                                 |
+| ------ | --------------------- | -------------- | -------------------------------------------------------- |
+| `GET`  | `/health`             | No             | Process is up                                            |
+| `GET`  | `/ready`              | No             | `200` when the checkpoint store answers. Otherwise `503` |
+| `GET`  | `/internal/v1/health` | Internal token | Same dependency report, plus library versions            |
+
+AI `data.status` is `ok` when both the checkpoint store and Redis answer, `degraded` when only the checkpoint store answers, and `down` when checkpoints are unavailable. Readiness follows the checkpoint store only.
+
+Interactive API docs are available at `http://127.0.0.1:8000/docs` when `APP_ENV` is not `production` and `AI_EXPOSE_DOCS=true`.

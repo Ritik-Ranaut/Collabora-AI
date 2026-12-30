@@ -1,0 +1,40 @@
+{
+  "name": "collabora-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "COLLABORA AI monorepo foundation",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "concurrently --names frontend,backend,ai --prefix-colors cyan,green,magenta \"npm run dev:frontend\" \"npm run dev:backend\" \"npm run dev:ai\"",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:ai": "node scripts/dev-ai.mjs",
+    "infra:up": "docker compose up -d mongodb redis",
+    "infra:down": "docker compose stop mongodb redis",
+    "infra:logs": "docker compose logs -f mongodb redis",
+    "stack:up": "docker compose up -d --build",
+    "stack:down": "docker compose down",
+    "stack:logs": "docker compose logs -f",
+    "lint": "eslint .",
+    "lint:py": "node scripts/python-tool.mjs ruff check app",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "format:py": "node scripts/python-tool.mjs ruff format app",
+    "format:py:check": "node scripts/python-tool.mjs ruff format --check app",
+    "health": "node scripts/health.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.18.0",
+    "eslint-config-prettier": "^10.0.1",
+    "eslint-plugin-react": "^7.37.4",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2"
+  }
+}
