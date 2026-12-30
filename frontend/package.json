@@ -9,12 +9,16 @@
     "preview": "vite preview --host 127.0.0.1 --port 4173"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.109.0",
     "@xyflow/react": "^12.4.4",
+    "lucide-react": "^1.97.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-router-dom": "^7.18.8",
     "recharts": "^2.15.0",
     "socket.io-client": "^4.8.1",
-    "yjs": "^13.6.23"
+    "yjs": "^13.6.23",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

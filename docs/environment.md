@@ -32,6 +32,21 @@ Service `.env` files are optional overrides:
 | `VITE_API_BASE_URL`          | Browser bundle      | Empty uses the Vite proxy. A value calls Node directly                 |
 | `VITE_SOCKET_URL`            | Browser bundle      | Empty uses the page origin                                             |
 | `API_PROXY_TARGET`           | Vite                | Proxy destination. Compose sets `http://backend:4000`                  |
+| `JWT_ACCESS_SECRET`          | Node.js             | Access JWT signing secret (min 32 chars, distinct from refresh secret) |
+| `JWT_REFRESH_SECRET`         | Node.js             | Refresh JWT signing secret (min 32 chars, distinct from access secret) |
+| `JWT_ACCESS_EXPIRES_IN`      | Node.js             | Access token lifetime (default `15m`)                                  |
+| `JWT_REFRESH_EXPIRES_IN`     | Node.js             | Refresh token lifetime (default `14d`)                                 |
+| `BCRYPT_ROUNDS`              | Node.js             | Bcrypt cost factor (default `12`)                                      |
+| `COOKIE_SECURE`              | Node.js             | Marks refresh cookie `Secure` (defaults to `true` in production)       |
+| `COOKIE_SAMESITE`            | Node.js             | Refresh cookie `SameSite` policy (`lax`, `strict`, or `none`)          |
+| `AUTH_RATE_LIMIT_WINDOW_MS`  | Node.js             | Rate-limit window in milliseconds                                      |
+| `AUTH_RATE_LIMIT_MAX`        | Node.js             | Max requests per window for login/refresh/verify                       |
+| `SENSITIVE_RATE_LIMIT_MAX`   | Node.js             | Max requests per window for register/forgot/reset/password change      |
+| `EMAIL_TRANSPORT`            | Node.js             | `console` (dev logs), `smtp` (nodemailer), or `disabled`               |
+| `EMAIL_FROM`                 | Node.js             | Sender header for transactional email                                  |
+| `SMTP_HOST` / `SMTP_PORT`    | Node.js             | SMTP host and port when `EMAIL_TRANSPORT=smtp`                         |
+| `SMTP_SECURE` / `SMTP_USER`  | Node.js             | SMTP TLS flag and username                                             |
+| `SMTP_PASS`                  | Node.js             | SMTP password                                                          |
 
 ## Rules
 

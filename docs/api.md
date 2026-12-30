@@ -90,6 +90,40 @@ Example:
 
 `worker: "not-registered"` is expected in this phase.
 
+## Authentication & user routes (`/api/v1`)
+
+All responses use the standard `{ success, data }` and `{ success, error }` envelopes. Access tokens are short-lived JWTs (`Authorization: Bearer <token>`). Refresh tokens are stored in an `HttpOnly`, `SameSite=Lax` cookie (`collabora_refresh`) scoped to `/api/v1/auth` and rotated on every refresh. Only SHA-256 hashes of refresh tokens and single-use email/reset tokens are stored in MongoDB.
+
+### `/api/v1/auth`
+
+| Method | Path                               | Auth                          | Purpose                                                                        |
+| ------ | ---------------------------------- | ----------------------------- | ------------------------------------------------------------------------------ |
+| `POST` | `/api/v1/auth/register`            | Public (rate limited)         | Register a `workspace_member`, send verification link, start session           |
+| `POST` | `/api/v1/auth/login`               | Public (rate limited)         | Authenticate with email/password, start session                                |
+| `POST` | `/api/v1/auth/refresh`             | Refresh cookie (rate limited) | Rotate refresh token and issue new access token (reuse revokes session)        |
+| `POST` | `/api/v1/auth/logout`              | Cookie or Bearer              | Revoke current session and clear cookie                                        |
+| `POST` | `/api/v1/auth/logout-all`          | Bearer                        | Revoke all active sessions for the current user                                |
+| `GET`  | `/api/v1/auth/me`                  | Bearer                        | Return current user and active `sessionId`                                     |
+| `POST` | `/api/v1/auth/verify-email`        | Public (rate limited)         | Verify email with single-use token                                             |
+| `POST` | `/api/v1/auth/resend-verification` | Bearer (rate limited)         | Send a fresh email verification link                                           |
+| `POST` | `/api/v1/auth/forgot-password`     | Public (rate limited)         | Always returns a generic `200`; emails single-use reset link if account exists |
+| `POST` | `/api/v1/auth/reset-password`      | Public (rate limited)         | Reset password with single-use token and revoke all sessions                   |
+
+### `/api/v1/users`
+
+| Method   | Path                                   | Auth / Role                         | Purpose                                                            |
+| -------- | -------------------------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| `GET`    | `/api/v1/users/me`                     | Authenticated                       | Get full sanitized profile                                         |
+| `PATCH`  | `/api/v1/users/me`                     | Authenticated                       | Update name, avatar URL, bio, skills, interests, professional role |
+| `PATCH`  | `/api/v1/users/me/preferences`         | Authenticated                       | Update theme, notifications, timezone, language                    |
+| `PATCH`  | `/api/v1/users/me/password`            | Authenticated (rate limited)        | Change password, rotate current session, revoke all other sessions |
+| `GET`    | `/api/v1/users/me/sessions`            | Authenticated                       | List active sessions (`isCurrent` flag)                            |
+| `DELETE` | `/api/v1/users/me/sessions`            | Authenticated                       | Revoke all other active sessions                                   |
+| `DELETE` | `/api/v1/users/me/sessions/:sessionId` | Authenticated                       | Revoke one owned active session                                    |
+| `GET`    | `/api/v1/users`                        | `platform_admin`, `workspace_admin` | Paginated, searchable user directory                               |
+| `PATCH`  | `/api/v1/users/:userId/role`           | `platform_admin`                    | Change a user's role (cannot demote self)                          |
+| `PATCH`  | `/api/v1/users/:userId/status`         | `platform_admin`                    | Suspend or reactivate a user (suspension revokes sessions)         |
+
 ## FastAPI routes
 
 | Method | Path                  | Auth           | Response                                                 |

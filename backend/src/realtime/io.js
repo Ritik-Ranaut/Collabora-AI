@@ -5,8 +5,9 @@ import { logger } from '../lib/logger.js';
 export function attachRealtime(httpServer) {
   const io = new Server(httpServer, {
     cors: {
-      origin: env.clientOrigin,
+      origin: env.clientOrigins,
       methods: ['GET', 'POST'],
+      credentials: true,
     },
   });
 
