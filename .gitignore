@@ -17,3 +17,4 @@ ai-service/.ruff_cache/
 .DS_Store
 Thumbs.db
 *.tsbuildinfo
+backend/uploads/

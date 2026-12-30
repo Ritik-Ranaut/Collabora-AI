@@ -13,6 +13,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir: repoRoot,
+    resolve: {
+      alias: {
+        '@': path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'src'),
+      },
+    },
     plugins: [react(), tailwindcss()],
     server: {
       host: '0.0.0.0',

@@ -22,7 +22,7 @@ export function LoginPage() {
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
 
-  const from = location.state?.from || '/profile';
+  const from = location.state?.from || '/dashboard';
 
   const loginMutation = useMutation({
     mutationFn: loginAccount,

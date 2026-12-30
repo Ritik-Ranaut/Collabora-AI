@@ -55,7 +55,7 @@ export function GuestOnlyRoute({ children }) {
   }
 
   if (status === 'authenticated' && user) {
-    return <Navigate to="/profile" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   return children;

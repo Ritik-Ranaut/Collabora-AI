@@ -124,6 +124,31 @@ All responses use the standard `{ success, data }` and `{ success, error }` enve
 | `PATCH`  | `/api/v1/users/:userId/role`           | `platform_admin`                    | Change a user's role (cannot demote self)                          |
 | `PATCH`  | `/api/v1/users/:userId/status`         | `platform_admin`                    | Suspend or reactivate a user (suspension revokes sessions)         |
 
+## Workspaces, problems, evidence & collaboration (`/api/v1`)
+
+All endpoints require `Authorization: Bearer <accessToken>` and verify workspace membership in MongoDB. File uploads use free local disk storage (`UPLOAD_DIR`) and are served exclusively via authenticated download endpoints with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+
+| Method                     | Path                                                                                | Purpose                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `GET` / `POST`             | `/api/v1/workspaces`                                                                | List accessible workspaces / create a workspace                |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/workspaces/:workspaceId`                                                   | Read, update, or archive a workspace                           |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/members`                                           | List workspace members                                         |
+| `PATCH` / `DELETE`         | `/api/v1/workspaces/:workspaceId/members/:memberId`                                 | Update member role (`/role`) or remove/leave                   |
+| `GET` / `POST` / `DELETE`  | `/api/v1/workspaces/:workspaceId/invitations`                                       | Manage single-use hashed email invitations                     |
+| `POST`                     | `/api/v1/invitations/accept`                                                        | Accept an invitation token (email must match)                  |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/activity`                                          | Audited MongoDB activity feed                                  |
+| `GET` / `POST`             | `/api/v1/workspaces/:workspaceId/problems`                                          | List/filter or submit structured problems                      |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/workspaces/:workspaceId/problems/:problemId`                               | Read, update, or delete problem (cascades evidence & comments) |
+| `GET` / `POST`             | `/api/v1/workspaces/:workspaceId/problems/:problemId/evidence`                      | List or add URL/note/file (`multipart/form-data`) evidence     |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/problems/:problemId/evidence/:evidenceId/download` | Authenticated file download                                    |
+| `PATCH` / `DELETE`         | `/api/v1/workspaces/:workspaceId/problems/:problemId/evidence/:evidenceId`          | Update credibility/notes or delete evidence + file             |
+| `GET` / `POST`             | `/api/v1/workspaces/:workspaceId/problems/:problemId/comments`                      | Read or post discussion comments                               |
+| `PATCH` / `DELETE`         | `/api/v1/workspaces/:workspaceId/problems/:problemId/comments/:commentId`           | Edit or delete comment                                         |
+| `GET`                      | `/api/v1/dashboard/summary`                                                         | Real MongoDB aggregates for dashboard & analytics              |
+| `GET`                      | `/api/v1/problems`                                                                  | Cross-workspace problem discovery & search                     |
+| `GET`                      | `/api/v1/evidence`                                                                  | Cross-workspace Knowledge Center evidence library              |
+| `GET`                      | `/api/v1/notifications`                                                             | Pending workspace invitations and recent activity              |
+
 ## FastAPI routes
 
 | Method | Path                  | Auth           | Response                                                 |

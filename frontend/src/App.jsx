@@ -5,15 +5,27 @@ import { refreshAccessToken } from './api/client.js';
 import { AppLayout } from './components/AppLayout.jsx';
 import { GuestOnlyRoute, ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { ROLES } from './constants/roles.js';
+import { AcceptInvitationPage } from './pages/AcceptInvitationPage.jsx';
 import { AdminUsersPage } from './pages/AdminUsersPage.jsx';
+import { AgentControlRoomPage } from './pages/AgentControlRoomPage.jsx';
+import { AnalyticsPage } from './pages/AnalyticsPage.jsx';
+import { DashboardPage } from './pages/DashboardPage.jsx';
+import { ExploreProblemsPage } from './pages/ExploreProblemsPage.jsx';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.jsx';
+import { KnowledgeCenterPage } from './pages/KnowledgeCenterPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
+import { NotificationsPage } from './pages/NotificationsPage.jsx';
+import { ProblemDetailPage } from './pages/ProblemDetailPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.jsx';
 import { SettingsPage } from './pages/SettingsPage.jsx';
+import { SolutionsPage } from './pages/SolutionsPage.jsx';
 import { StatusPage } from './pages/StatusPage.jsx';
+import { TasksPage } from './pages/TasksPage.jsx';
 import { VerifyEmailPage } from './pages/VerifyEmailPage.jsx';
+import { WorkspaceDetailPage } from './pages/WorkspaceDetailPage.jsx';
+import { WorkspacesPage } from './pages/WorkspacesPage.jsx';
 import { useAuthStore } from './stores/authStore.js';
 
 const queryClient = new QueryClient({
@@ -39,7 +51,7 @@ function SessionBootstrap({ children }) {
     }
 
     refreshAccessToken().catch(() => {
-      // Guest user or expired refresh cookie — store is already set to unauthenticated.
+      // Guest user or expired refresh cookie — store is already marked unauthenticated.
     });
   }, [status]);
 
@@ -73,6 +85,104 @@ export default function App() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
+
+              {/* Protected Application Routes */}
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/workspaces"
+                element={
+                  <ProtectedRoute>
+                    <WorkspacesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/workspaces/:workspaceId"
+                element={
+                  <ProtectedRoute>
+                    <WorkspaceDetailPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/workspaces/:workspaceId/problems/:problemId"
+                element={
+                  <ProtectedRoute>
+                    <ProblemDetailPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/invitations/accept"
+                element={
+                  <ProtectedRoute>
+                    <AcceptInvitationPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/problems"
+                element={
+                  <ProtectedRoute>
+                    <ExploreProblemsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/agents"
+                element={
+                  <ProtectedRoute>
+                    <AgentControlRoomPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/knowledge"
+                element={
+                  <ProtectedRoute>
+                    <KnowledgeCenterPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/solutions"
+                element={
+                  <ProtectedRoute>
+                    <SolutionsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tasks"
+                element={
+                  <ProtectedRoute>
+                    <TasksPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/analytics"
+                element={
+                  <ProtectedRoute>
+                    <AnalyticsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/notifications"
+                element={
+                  <ProtectedRoute>
+                    <NotificationsPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/profile"
                 element={

@@ -115,4 +115,8 @@ export const env = {
       pass: process.env.SMTP_PASS || '',
     },
   },
+  uploads: {
+    dir: path.resolve(backendRoot, process.env.UPLOAD_DIR || 'uploads'),
+    maxBytes: parsePositiveInt(process.env.MAX_UPLOAD_BYTES, 10 * 1024 * 1024),
+  },
 };

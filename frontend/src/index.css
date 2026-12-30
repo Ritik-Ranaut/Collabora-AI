@@ -1,29 +1,92 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  --font-sans: 'Segoe UI', 'Helvetica Neue', sans-serif;
-  --font-mono: 'Cascadia Mono', 'Segoe UI Mono', ui-monospace, monospace;
-  --color-ink: #1c1915;
-  --color-muted: #5e584e;
-  --color-paper: #f3efe6;
-  --color-panel: #fffdf8;
-  --color-line: #ddd4c4;
-  --color-accent: #1f6f5b;
-  --color-ok: #1f6f5b;
-  --color-warn: #8a5a00;
-  --color-down: #8f2d2d;
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono:
+    'JetBrains Mono', 'Cascadia Mono', 'Segoe UI Mono', ui-monospace, monospace;
+  --color-ink: var(--ui-ink);
+  --color-muted: var(--ui-muted);
+  --color-paper: var(--ui-bg);
+  --color-panel: var(--ui-surface);
+  --color-surface-2: var(--ui-surface-2);
+  --color-line: var(--ui-border);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-accent-fg);
+  --color-ok: var(--ui-ok);
+  --color-warn: var(--ui-warn);
+  --color-down: var(--ui-danger);
+  --color-info: var(--ui-info);
+}
+
+:root {
+  color-scheme: light;
+  --ui-bg: #f6f7f9;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f0f2f6;
+  --ui-border: #e2e6ed;
+  --ui-ink: #111827;
+  --ui-muted: #5b6475;
+  --ui-accent: #0f766e;
+  --ui-accent-fg: #ffffff;
+  --ui-ok: #0f766e;
+  --ui-warn: #b45309;
+  --ui-danger: #be123c;
+  --ui-info: #1d4ed8;
+}
+
+.dark {
+  color-scheme: dark;
+  --ui-bg: #0b0e14;
+  --ui-surface: #121722;
+  --ui-surface-2: #19202e;
+  --ui-border: #252f42;
+  --ui-ink: #eef2f7;
+  --ui-muted: #8f9bb0;
+  --ui-accent: #14b8a6;
+  --ui-accent-fg: #042f2e;
+  --ui-ok: #2dd4bf;
+  --ui-warn: #f59e0b;
+  --ui-danger: #fb7185;
+  --ui-info: #60a5fa;
+}
+
+* {
+  border-color: var(--ui-border);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--color-paper);
-  color: var(--color-ink);
+  background-color: var(--ui-bg);
+  color: var(--ui-ink);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* Refined subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ui-muted) 28%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ui-muted) 45%, transparent);
 }

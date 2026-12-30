@@ -36,7 +36,7 @@ export function RegisterPage() {
         user: data.user,
         sessionId: data.sessionId,
       });
-      navigate('/profile', {
+      navigate('/dashboard', {
         replace: true,
         state: { welcomeBanner: true },
       });

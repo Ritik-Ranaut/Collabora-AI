@@ -96,10 +96,10 @@ export function StatusPage() {
         <div className="flex flex-wrap items-center gap-2">
           {status === 'authenticated' && user ? (
             <Link
-              to="/profile"
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent/90"
+              to="/dashboard"
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition hover:opacity-90"
             >
-              Open profile
+              Open dashboard
             </Link>
           ) : (
             <>

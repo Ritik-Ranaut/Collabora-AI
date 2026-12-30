@@ -125,6 +125,35 @@ export async function sendPasswordResetEmail({ to, fullName, token }) {
   return sendEmail({ to, subject, text, html, meta: { actionUrl: resetUrl, token } });
 }
 
+export async function sendWorkspaceInvitationEmail({
+  to,
+  workspaceName,
+  inviterName,
+  role,
+  token,
+}) {
+  const acceptUrl = `${env.clientOrigin}/invitations/accept?token=${encodeURIComponent(token)}`;
+  const subject = `Invitation to join ${workspaceName} on COLLABORA AI`;
+  const text = [
+    'Hello,',
+    '',
+    `${inviterName} invited you to join "${workspaceName}" on COLLABORA AI as a ${role}.`,
+    'Open the link below after signing in with this email address:',
+    acceptUrl,
+    '',
+    'This invitation expires in 7 days.',
+  ].join('\n');
+
+  const html = `
+    <p>Hello,</p>
+    <p><strong>${escapeHtml(inviterName)}</strong> invited you to join <strong>${escapeHtml(workspaceName)}</strong> on COLLABORA AI as a <em>${escapeHtml(role)}</em>.</p>
+    <p><a href="${acceptUrl}">Accept invitation</a></p>
+    <p>This invitation expires in 7 days.</p>
+  `;
+
+  return sendEmail({ to, subject, text, html, meta: { actionUrl: acceptUrl, token } });
+}
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')

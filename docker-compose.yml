@@ -83,6 +83,9 @@ services:
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
       NODE_ENV: ${NODE_ENV:-development}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - collabora-uploads:/app/uploads
     depends_on:
       mongodb:
         condition: service_healthy
@@ -130,3 +133,4 @@ services:
 volumes:
   collabora-mongo:
   collabora-redis:
+  collabora-uploads:
