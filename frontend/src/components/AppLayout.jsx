@@ -102,17 +102,19 @@ function GuestShell() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-panel/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent font-mono text-xs font-bold text-accent-foreground">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent font-mono text-xs font-bold text-accent-foreground">
               CA
             </div>
             <div>
-              <p className="text-xs font-bold tracking-[0.16em] text-ink">COLLABORA AI</p>
-              <p className="text-[11px] text-muted">Collective Intelligence</p>
+              <p className="text-xs font-bold tracking-[0.14em] text-ink">COLLABORA AI</p>
+              <p className="hidden text-[11px] text-muted sm:block">
+                Collective Intelligence
+              </p>
             </div>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <Link
               to="/"
               className="hidden rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-surface-2 hover:text-ink sm:inline-flex"
@@ -120,11 +122,11 @@ function GuestShell() {
               System status
             </Link>
             <ThemeMenu />
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" asChild className="px-2.5 sm:px-3">
               <Link to="/login">Sign in</Link>
             </Button>
-            <Button size="sm" asChild>
-              <Link to="/register">Create account</Link>
+            <Button size="sm" asChild className="px-2.5 sm:px-3">
+              <Link to="/register">Register</Link>
             </Button>
           </div>
         </div>
