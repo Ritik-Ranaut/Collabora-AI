@@ -3,6 +3,7 @@ import {
   createComment,
   deleteComment,
   listComments,
+  toggleCommentReaction,
   updateComment,
 } from '../services/commentService.js';
 
@@ -17,13 +18,32 @@ export async function getComments(req, res, next) {
 
 export async function postComment(req, res, next) {
   try {
-    const comment = await createComment(
+    const result = await createComment(
       req.workspace._id,
       req.validatedParams.problemId,
       req.user,
-      req.validatedBody.body,
+      req.validatedBody,
     );
-    sendData(res, { comment }, 201);
+    sendData(
+      res,
+      { comment: result.comment, duplicate: result.duplicate },
+      result.duplicate ? 200 : 201,
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postCommentReaction(req, res, next) {
+  try {
+    const comment = await toggleCommentReaction(
+      req.workspace._id,
+      req.validatedParams.problemId,
+      req.validatedParams.commentId,
+      req.user,
+      req.validatedBody.emoji,
+    );
+    sendData(res, { comment });
   } catch (error) {
     next(error);
   }

@@ -41,6 +41,7 @@ import {
   updateWorkspaceMemberRole,
 } from '../api/workspaces.js';
 import { AlertBanner, Field } from '../components/FormField.jsx';
+import { PresenceBar } from '../components/collab/PresenceBar.jsx';
 import { ActivityFeed, CreateProblemDialog } from '../components/SharedModals.jsx';
 import {
   Badge,
@@ -102,7 +103,8 @@ export function WorkspaceDetailPage() {
   const [wsAllowMemberInvites, setWsAllowMemberInvites] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState(null);
 
-  const liveConnected = useWorkspaceRealtime(workspaceId);
+  const { connected: liveConnected, onlineMembers } = useWorkspaceRealtime(workspaceId);
+  const onlineIds = new Set(onlineMembers.map((m) => m.userId));
 
   useEffect(() => {
     setActiveWorkspaceId(workspaceId);
@@ -308,6 +310,11 @@ export function WorkspaceDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <PresenceBar
+            connected={liveConnected}
+            onlineMembers={onlineMembers}
+            totalMembers={workspace.memberCount}
+          />
           {canCreate ? (
             <Button onClick={() => setProblemOpen(true)}>
               <Plus className="h-4 w-4" />
@@ -671,9 +678,20 @@ export function WorkspaceDetailPage() {
                     className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div>
-                      <p className="text-sm font-medium text-ink">
-                        {m.user?.fullName || 'Member'}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            onlineIds.has(m.userId) ? 'bg-ok' : 'bg-line'
+                          }`}
+                          title={onlineIds.has(m.userId) ? 'Online' : 'Offline'}
+                        />
+                        <p className="text-sm font-medium text-ink">
+                          {m.user?.fullName || 'Member'}
+                        </p>
+                        <span className="font-mono text-[10px] uppercase text-muted">
+                          {onlineIds.has(m.userId) ? 'online' : 'offline'}
+                        </span>
+                      </div>
                       <p className="font-mono text-xs text-muted">
                         {m.user?.email} · Joined {formatDate(m.joinedAt)}
                       </p>

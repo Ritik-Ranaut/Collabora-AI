@@ -119,4 +119,7 @@ export const env = {
     dir: path.resolve(backendRoot, process.env.UPLOAD_DIR || 'uploads'),
     maxBytes: parsePositiveInt(process.env.MAX_UPLOAD_BYTES, 10 * 1024 * 1024),
   },
+  realtime: {
+    redisAdapter: parseBoolean(process.env.SOCKET_REDIS_ADAPTER, nodeEnv !== 'test'),
+  },
 };

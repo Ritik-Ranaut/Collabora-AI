@@ -1,8 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Mail } from 'lucide-react';
+import { Bell, CheckCheck, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { fetchNotifications } from '../api/workspaces.js';
+import {
+  fetchNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../api/workspaces.js';
 import { AlertBanner } from '../components/FormField.jsx';
 import { ActivityFeed } from '../components/SharedModals.jsx';
 import {
@@ -13,18 +17,37 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   PageHeader,
   Skeleton,
 } from '../components/ui/primitives.jsx';
-import { DOMAIN_LABELS, formatDate } from '../lib/utils.js';
+import { DOMAIN_LABELS, formatDate, formatRelativeTime } from '../lib/utils.js';
 
 export function NotificationsPage() {
+  const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: ['notifications'],
     queryFn: ({ signal }) => fetchNotifications(signal),
   });
 
+  const markReadMutation = useMutation({
+    mutationFn: markNotificationRead,
+    onSuccess() {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: markAllNotificationsRead,
+    onSuccess() {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
   const invitations = query.data?.invitations || [];
+  const notifications = query.data?.notifications || [];
+  const unreadCount = query.data?.unreadCount || 0;
   const activity = query.data?.activity || [];
 
   return (
@@ -37,7 +60,20 @@ export function NotificationsPage() {
       <PageHeader
         eyebrow="Updates"
         title="Notifications"
-        description="Pending workspace invitations and recent activity across your teams."
+        description="Real-time mentions, replies, evidence updates, and workspace invitations."
+        actions={
+          unreadCount > 0 ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={markAllMutation.isPending}
+              onClick={() => markAllMutation.mutate()}
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              Mark all read ({unreadCount})
+            </Button>
+          ) : null
+        }
       />
 
       {query.isError ? (
@@ -82,9 +118,88 @@ export function NotificationsPage() {
       ) : null}
 
       <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-accent" />
+              Inbox
+            </CardTitle>
+            <CardDescription>
+              Persisted in MongoDB and pushed live via Socket.IO.
+            </CardDescription>
+          </div>
+          {unreadCount > 0 ? <Badge tone="accent">{unreadCount} unread</Badge> : null}
+        </CardHeader>
+        <CardContent>
+          {query.isLoading ? (
+            <Skeleton className="h-40" />
+          ) : notifications.length === 0 ? (
+            <EmptyState
+              icon={Bell}
+              title="No notifications yet"
+              description="Mentions, replies, new evidence, and status changes will appear here in real time."
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {notifications.map((item) => (
+                <li
+                  key={item.id}
+                  className={`flex flex-wrap items-start justify-between gap-3 rounded-lg px-3 py-3 transition ${
+                    item.isRead ? '' : 'bg-accent/5'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!item.isRead ? (
+                        <span
+                          className="h-2 w-2 rounded-full bg-accent"
+                          aria-label="Unread"
+                        />
+                      ) : null}
+                      {item.link ? (
+                        <Link
+                          to={item.link}
+                          onClick={() => {
+                            if (!item.isRead) markReadMutation.mutate(item.id);
+                          }}
+                          className="text-sm font-medium text-ink hover:text-accent"
+                        >
+                          {item.title}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-medium text-ink">{item.title}</p>
+                      )}
+                      <Badge tone="neutral">{item.type}</Badge>
+                    </div>
+                    {item.body ? (
+                      <p className="mt-1 text-xs leading-5 text-muted">{item.body}</p>
+                    ) : null}
+                    <p className="mt-1 font-mono text-[10px] text-muted">
+                      {item.workspaceName ? `${item.workspaceName} · ` : ''}
+                      {formatRelativeTime(item.createdAt)}
+                    </p>
+                  </div>
+
+                  {!item.isRead ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => markReadMutation.mutate(item.id)}
+                    >
+                      Mark read
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader>
           <CardTitle>Recent team activity</CardTitle>
-          <CardDescription>Durable events stored in MongoDB.</CardDescription>
+          <CardDescription>Audited workspace events stored in MongoDB.</CardDescription>
         </CardHeader>
         <CardContent>
           {query.isLoading ? (

@@ -62,13 +62,15 @@ Later workflow commands belong under `/internal/v1` as well. Node persists the u
 
 ## Realtime
 
-Socket.IO is attached to the same HTTP server as Express. A connection receives:
+Socket.IO is attached to the same HTTP server as Express and scales horizontally via `@socket.io/redis-adapter` backed by Redis (`SOCKET_REDIS_ADAPTER=true`).
 
-```json
-{ "durableState": "api" }
-```
+Clients authenticate the handshake with their short-lived JWT (`auth: { token }`). Room access (`workspace:<id>`, `yjs:<workspaceId>:<problemId>:<docKey>`) is authorized against `WorkspaceMember` in MongoDB.
 
-Clients treat that channel as a notification bus. They load and save records with `/api/v1`. Yjs documents, when they arrive in a later phase, follow the same rule: a document snapshot is stored through the API, not left only in memory.
+- **Presence** (`presence:update`, `problem:focus`, `problem:blur`, `typing:start`, `typing:stop`) is stored in Redis with TTL and multi-connection refcounting.
+- **Discussions** (`comment:send`, `comment:react`) validate payloads with Zod, persist to MongoDB with `clientEventId` idempotency, emit live events, and create persistent `Notification` records pushed to `user:<id>`.
+- **Collaborative Docs** (`yjs:join`, `yjs:update`, `yjs:awareness`) synchronize Yjs CRDT state (`notes` and `ideas`) with state-vector catch-up on reconnect and debounced durable snapshots in MongoDB (`CollaborativeDoc`).
+
+MongoDB remains the authoritative source of truth for all durable data.
 
 ## Jobs
 

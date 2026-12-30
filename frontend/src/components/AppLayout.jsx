@@ -29,6 +29,7 @@ import { logoutAccount } from '../api/auth.js';
 import { fetchNotifications, fetchWorkspaces } from '../api/workspaces.js';
 import { isAdminRole } from '../constants/roles.js';
 import { getInitials } from '../lib/utils.js';
+import { useNotificationRealtime } from '../realtime/socket.js';
 import { useAuthStore } from '../stores/authStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { RoleBadge } from './FormField.jsx';
@@ -234,6 +235,9 @@ export function AppLayout() {
 
   const isAuthenticated = status === 'authenticated' && Boolean(user);
 
+  // Real-time push notifications via Socket.IO user room (no polling timer).
+  useNotificationRealtime();
+
   const workspacesQuery = useQuery({
     queryKey: ['workspaces', 'switcher'],
     queryFn: ({ signal }) => fetchWorkspaces({}, signal),
@@ -244,7 +248,6 @@ export function AppLayout() {
     queryKey: ['notifications', 'count'],
     queryFn: ({ signal }) => fetchNotifications(signal),
     enabled: isAuthenticated,
-    refetchInterval: 30000,
   });
 
   async function handleLogout() {
@@ -265,7 +268,9 @@ export function AppLayout() {
 
   const workspaces = workspacesQuery.data || [];
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
-  const pendingCount = notificationsQuery.data?.invitations?.length || 0;
+  const pendingCount =
+    (notificationsQuery.data?.unreadCount || 0) +
+    (notificationsQuery.data?.invitations?.length || 0);
 
   return (
     <div className="flex min-h-screen bg-paper text-ink">

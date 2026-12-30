@@ -15,17 +15,11 @@ import {
   Link as LinkIcon,
   MessageSquare,
   Plus,
-  Send,
   Trash2,
   Upload,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  createComment,
-  createEvidenceJson,
-  deleteComment,
   deleteEvidence,
   deleteProblem,
   downloadEvidenceFile,
@@ -33,10 +27,16 @@ import {
   fetchEvidence,
   fetchProblem,
   fetchWorkspace,
+  fetchWorkspaceMembers,
+  createEvidenceJson,
   updateEvidence,
   updateProblem,
   uploadEvidenceFile,
 } from '../api/workspaces.js';
+import { DiscussionThread } from '../components/collab/DiscussionThread.jsx';
+import { PresenceBar } from '../components/collab/PresenceBar.jsx';
+import { SharedIdeaBoard } from '../components/collab/SharedIdeaBoard.jsx';
+import { SharedNotesEditor } from '../components/collab/SharedNotesEditor.jsx';
 import { AlertBanner, Field } from '../components/FormField.jsx';
 import {
   Badge,
@@ -154,11 +154,15 @@ export function ProblemDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
-  const liveConnected = useWorkspaceRealtime(workspaceId);
+  const {
+    connected: liveConnected,
+    onlineMembers,
+    typingUsers,
+    emitTypingStart,
+    emitTypingStop,
+  } = useWorkspaceRealtime(workspaceId, problemId);
 
   const [tab, setTab] = useState('overview');
-  const [commentBody, setCommentBody] = useState('');
-  const [commentError, setCommentError] = useState('');
 
   // Upload document state
   const [docTitle, setDocTitle] = useState('');
@@ -195,6 +199,11 @@ export function ProblemDetailPage() {
   const commentsQuery = useQuery({
     queryKey: ['problem', workspaceId, problemId, 'comments'],
     queryFn: ({ signal }) => fetchComments(workspaceId, problemId, signal),
+  });
+
+  const membersQuery = useQuery({
+    queryKey: ['workspace', workspaceId, 'members'],
+    queryFn: ({ signal }) => fetchWorkspaceMembers(workspaceId, signal),
   });
 
   const problem = problemQuery.data;
@@ -283,31 +292,6 @@ export function ProblemDetailPage() {
     },
   });
 
-  const commentMutation = useMutation({
-    mutationFn: (body) => createComment(workspaceId, problemId, body),
-    onSuccess() {
-      setCommentBody('');
-      setCommentError('');
-      queryClient.invalidateQueries({
-        queryKey: ['problem', workspaceId, problemId, 'comments'],
-      });
-      queryClient.invalidateQueries({ queryKey: ['problem', workspaceId, problemId] });
-    },
-    onError(err) {
-      setCommentError(err.message);
-    },
-  });
-
-  const deleteCommentMutation = useMutation({
-    mutationFn: (commentId) => deleteComment(workspaceId, problemId, commentId),
-    onSuccess() {
-      queryClient.invalidateQueries({
-        queryKey: ['problem', workspaceId, problemId, 'comments'],
-      });
-      queryClient.invalidateQueries({ queryKey: ['problem', workspaceId, problemId] });
-    },
-  });
-
   if (problemQuery.isLoading) {
     return (
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-6 lg:px-8">
@@ -380,17 +364,12 @@ export function ProblemDetailPage() {
               <ProblemStatusBadge status={problem.status} />
               <PriorityBadge priority={problem.priority} />
               {problem.category ? <Badge tone="neutral">{problem.category}</Badge> : null}
-              <Badge tone={liveConnected ? 'ok' : 'neutral'}>
-                {liveConnected ? (
-                  <>
-                    <Wifi className="h-3 w-3" /> Live
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="h-3 w-3" /> Standard
-                  </>
-                )}
-              </Badge>
+              <PresenceBar
+                connected={liveConnected}
+                onlineMembers={onlineMembers}
+                totalMembers={workspace?.memberCount || 0}
+                problemId={problemId}
+              />
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
               {problem.title}
@@ -470,6 +449,14 @@ export function ProblemDetailPage() {
           <Tabs.Trigger value="discussions" className={tabClass(tab === 'discussions')}>
             <MessageSquare className="h-3.5 w-3.5" />
             Discussions ({comments.length})
+          </Tabs.Trigger>
+          <Tabs.Trigger value="notes" className={tabClass(tab === 'notes')}>
+            <FileText className="h-3.5 w-3.5" />
+            Shared Notes
+          </Tabs.Trigger>
+          <Tabs.Trigger value="ideas" className={tabClass(tab === 'ideas')}>
+            <Lightbulb className="h-3.5 w-3.5" />
+            Idea Board
           </Tabs.Trigger>
           <Tabs.Trigger value="solutions" className={tabClass(tab === 'solutions')}>
             <Lightbulb className="h-3.5 w-3.5" />
@@ -988,76 +975,36 @@ export function ProblemDetailPage() {
         </Tabs.Content>
 
         {/* Discussions */}
-        <Tabs.Content value="discussions" className="mt-6 space-y-5">
-          {canContribute ? (
-            <Card className="p-4">
-              {commentError ? (
-                <div className="mb-3">
-                  <AlertBanner tone="error">{commentError}</AlertBanner>
-                </div>
-              ) : null}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!commentBody.trim()) return;
-                  commentMutation.mutate(commentBody.trim());
-                }}
-                className="space-y-3"
-              >
-                <Textarea
-                  rows={3}
-                  placeholder="Share analysis, question assumptions, or reference uploaded evidence..."
-                  value={commentBody}
-                  onChange={(event) => setCommentBody(event.target.value)}
-                />
-                <div className="flex justify-end">
-                  <Button type="submit" disabled={commentMutation.isPending}>
-                    <Send className="h-3.5 w-3.5" />
-                    {commentMutation.isPending ? 'Posting...' : 'Post comment'}
-                  </Button>
-                </div>
-              </form>
-            </Card>
-          ) : null}
+        <Tabs.Content value="discussions" className="mt-6">
+          <DiscussionThread
+            workspaceId={workspaceId}
+            problemId={problemId}
+            comments={comments}
+            members={membersQuery.data || []}
+            canContribute={canContribute}
+            isAdmin={isAdmin}
+            typingUsers={typingUsers}
+            emitTypingStart={emitTypingStart}
+            emitTypingStop={emitTypingStop}
+          />
+        </Tabs.Content>
 
-          {comments.length === 0 ? (
-            <EmptyState
-              icon={MessageSquare}
-              title="No discussion yet"
-              description="Start the conversation — updates persist in MongoDB and broadcast real-time hints to teammates."
-            />
-          ) : (
-            <div className="space-y-3">
-              {comments.map((comment) => (
-                <Card key={comment.id} className="p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium text-ink">
-                        {comment.author?.fullName || 'Member'}
-                      </p>
-                      <p className="font-mono text-[11px] text-muted">
-                        {formatRelativeTime(comment.createdAt)}
-                        {comment.editedAt ? ' · edited' : ''}
-                      </p>
-                    </div>
-                    {isAdmin || comment.author?.id === user?.id ? (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Delete comment"
-                        onClick={() => deleteCommentMutation.mutate(comment.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-muted hover:text-down" />
-                      </Button>
-                    ) : null}
-                  </div>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink">
-                    {comment.body}
-                  </p>
-                </Card>
-              ))}
-            </div>
-          )}
+        {/* Collaborative Shared Notes (Yjs CRDT) */}
+        <Tabs.Content value="notes" className="mt-6">
+          <SharedNotesEditor
+            workspaceId={workspaceId}
+            problemId={problemId}
+            readOnly={!canContribute}
+          />
+        </Tabs.Content>
+
+        {/* Collaborative Idea Board (Yjs CRDT) */}
+        <Tabs.Content value="ideas" className="mt-6">
+          <SharedIdeaBoard
+            workspaceId={workspaceId}
+            problemId={problemId}
+            readOnly={!canContribute}
+          />
         </Tabs.Content>
 
         {/* Solutions */}

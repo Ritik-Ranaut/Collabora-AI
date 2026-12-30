@@ -216,8 +216,31 @@ export const createCommentSchema = z
       .trim()
       .min(1, 'Comment cannot be empty')
       .max(4000, 'Comment must be at most 4000 characters'),
+    parentId: z
+      .string()
+      .regex(objectIdRegex, 'Invalid parent comment id')
+      .nullable()
+      .optional(),
+    mentions: z.array(z.string().regex(objectIdRegex)).max(20).optional(),
+    clientEventId: z.string().min(4).max(120).optional(),
   })
   .strict();
+
+export const commentReactionSchema = z
+  .object({
+    emoji: z.enum(['👍', '💡', '✅', '⚠️', '❤️', '🚀']),
+  })
+  .strict();
+
+export const docParamsSchema = z.object({
+  workspaceId: z.string().regex(objectIdRegex, 'Invalid workspace id'),
+  problemId: z.string().regex(objectIdRegex, 'Invalid problem id'),
+  docKey: z.enum(['notes', 'ideas']),
+});
+
+export const notificationIdParamsSchema = z.object({
+  notificationId: z.string().regex(objectIdRegex, 'Invalid notification id'),
+});
 
 export const listActivityQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),

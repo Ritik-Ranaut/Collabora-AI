@@ -6,7 +6,7 @@ import { closeRedis } from './config/redis.js';
 import { closeQueue } from './jobs/queues.js';
 import { logger } from './lib/logger.js';
 import { sanitize } from './lib/sanitize.js';
-import { attachRealtime } from './realtime/io.js';
+import { attachRealtime, closeRealtime } from './realtime/io.js';
 
 const app = createApp();
 const server = createServer(app);
@@ -31,6 +31,13 @@ async function shutdown(signal) {
     server.close(() => resolve());
     setTimeout(resolve, 2000);
   });
+
+  await Promise.race([
+    closeRealtime().catch((error) => {
+      logger.error('Realtime close failed', { message: sanitize(error.message) });
+    }),
+    delay(2000),
+  ]);
 
   io.close();
 

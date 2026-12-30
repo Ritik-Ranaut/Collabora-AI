@@ -5,6 +5,7 @@ import {
   getComments,
   patchComment,
   postComment,
+  postCommentReaction,
 } from '../../controllers/comment.controller.js';
 import {
   deleteEvidenceHandler,
@@ -43,10 +44,12 @@ import {
 import { optionalEvidenceUpload } from '../../services/storageService.js';
 import {
   commentParamsSchema,
+  commentReactionSchema,
   createCommentSchema,
   createInvitationSchema,
   createProblemSchema,
   createWorkspaceSchema,
+  docParamsSchema,
   evidenceParamsSchema,
   invitationParamsSchema,
   listActivityQuerySchema,
@@ -60,6 +63,10 @@ import {
   updateWorkspaceSchema,
   workspaceIdParamsSchema,
 } from '../../validators/workspace.validators.js';
+
+import { sendData } from '../../http/respond.js';
+import { getWorkspacePresence } from '../../realtime/presenceStore.js';
+import { getDocSnapshotMeta } from '../../realtime/yjsManager.js';
 
 export const workspaceRouter = Router();
 
@@ -236,4 +243,44 @@ workspaceRouter.delete(
   loadWorkspaceMembership,
   requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
   deleteCommentHandler,
+);
+workspaceRouter.post(
+  '/:workspaceId/problems/:problemId/comments/:commentId/reactions',
+  validate({ params: commentParamsSchema, body: commentReactionSchema }),
+  loadWorkspaceMembership,
+  postCommentReaction,
+);
+
+// Workspace presence snapshot (Redis-backed online members)
+workspaceRouter.get(
+  '/:workspaceId/presence',
+  validate({ params: workspaceIdParamsSchema }),
+  loadWorkspaceMembership,
+  async (req, res, next) => {
+    try {
+      const online = await getWorkspacePresence(req.workspace._id);
+      sendData(res, { online });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// Durable Yjs collaborative document snapshot fallback
+workspaceRouter.get(
+  '/:workspaceId/problems/:problemId/docs/:docKey',
+  validate({ params: docParamsSchema }),
+  loadWorkspaceMembership,
+  async (req, res, next) => {
+    try {
+      const doc = await getDocSnapshotMeta({
+        workspaceId: req.workspace._id,
+        problemId: req.validatedParams.problemId,
+        docKey: req.validatedParams.docKey,
+      });
+      sendData(res, { doc });
+    } catch (error) {
+      next(error);
+    }
+  },
 );

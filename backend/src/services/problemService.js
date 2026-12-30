@@ -6,6 +6,7 @@ import { Evidence } from '../models/Evidence.js';
 import { Problem } from '../models/Problem.js';
 import { emitWorkspaceHint } from '../realtime/io.js';
 import { recordActivity } from './activityService.js';
+import { notifyWorkspaceMembers } from './notificationService.js';
 import { deleteStoredFile } from './storageService.js';
 
 function escapeRegex(value) {
@@ -164,6 +165,18 @@ export async function updateProblem(workspace, problemId, user, workspaceRole, u
     action,
     summary,
   });
+  if (updates.status && updates.status !== previousStatus) {
+    await notifyWorkspaceMembers({
+      workspaceId: workspace._id,
+      problemId: problem._id,
+      actorId: user._id,
+      type: updates.status === 'solution_review' ? 'solution' : 'problem',
+      title: `"${problem.title}" moved to ${problem.status}`,
+      body: `${user.fullName} changed status from ${previousStatus} to ${problem.status}.`,
+      link: `/workspaces/${workspace._id}/problems/${problem._id}`,
+      eventId: `${problem._id}:${problem.status}:${Date.now()}`,
+    });
+  }
 
   return problem.toSafeJSON();
 }

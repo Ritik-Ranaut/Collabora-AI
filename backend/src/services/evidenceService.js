@@ -5,6 +5,7 @@ import { Evidence } from '../models/Evidence.js';
 import { Problem } from '../models/Problem.js';
 import { emitWorkspaceHint } from '../realtime/io.js';
 import { recordActivity } from './activityService.js';
+import { notifyWorkspaceMembers } from './notificationService.js';
 import {
   deleteStoredFile,
   openStoredFileStream,
@@ -85,6 +86,16 @@ export async function createEvidence(workspace, problemId, user, input, file = n
     actorId: user._id,
     action: 'evidence.added',
     summary: `${user.fullName} added ${kind} evidence "${evidence.title}"`,
+  });
+  await notifyWorkspaceMembers({
+    workspaceId: workspace._id,
+    problemId: problem._id,
+    actorId: user._id,
+    type: 'evidence',
+    title: `New evidence on "${problem.title}"`,
+    body: `${user.fullName} added ${kind} evidence: ${evidence.title}`,
+    link: `/workspaces/${workspace._id}/problems/${problem._id}`,
+    eventId: String(evidence._id),
   });
 
   return evidence.toSafeJSON();

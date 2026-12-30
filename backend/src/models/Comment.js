@@ -1,5 +1,21 @@
 import mongoose from 'mongoose';
 
+const reactionSchema = new mongoose.Schema(
+  {
+    emoji: {
+      type: String,
+      required: true,
+      maxlength: 16,
+    },
+    userIds: {
+      type: [mongoose.Schema.Types.ObjectId],
+      ref: 'User',
+      default: [],
+    },
+  },
+  { _id: false },
+);
+
 const commentSchema = new mongoose.Schema(
   {
     workspaceId: {
@@ -14,6 +30,12 @@ const commentSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    parentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Comment',
+      default: null,
+      index: true,
+    },
     authorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -25,6 +47,20 @@ const commentSchema = new mongoose.Schema(
       trim: true,
       minlength: 1,
       maxlength: 4000,
+    },
+    mentions: {
+      type: [mongoose.Schema.Types.ObjectId],
+      ref: 'User',
+      default: [],
+    },
+    reactions: {
+      type: [reactionSchema],
+      default: [],
+    },
+    clientEventId: {
+      type: String,
+      default: undefined,
+      maxlength: 120,
     },
     editedAt: {
       type: Date,
@@ -38,16 +74,33 @@ const commentSchema = new mongoose.Schema(
 );
 
 commentSchema.index({ problemId: 1, createdAt: 1 });
+commentSchema.index(
+  { problemId: 1, authorId: 1, clientEventId: 1 },
+  { unique: true, sparse: true },
+);
 
 commentSchema.methods.toSafeJSON = function toSafeJSON() {
-  const populated =
+  const populatedAuthor =
     this.authorId && typeof this.authorId === 'object' && this.authorId.fullName;
+
+  const mentionList = Array.isArray(this.mentions)
+    ? this.mentions.map((entry) =>
+        entry && typeof entry === 'object' && entry.fullName
+          ? {
+              id: String(entry._id),
+              fullName: entry.fullName,
+              email: entry.email,
+            }
+          : { id: String(entry) },
+      )
+    : [];
 
   return {
     id: String(this._id),
     workspaceId: String(this.workspaceId),
     problemId: String(this.problemId),
-    author: populated
+    parentId: this.parentId ? String(this.parentId) : null,
+    author: populatedAuthor
       ? {
           id: String(this.authorId._id),
           fullName: this.authorId.fullName,
@@ -57,6 +110,17 @@ commentSchema.methods.toSafeJSON = function toSafeJSON() {
         }
       : { id: String(this.authorId) },
     body: this.body,
+    mentions: mentionList,
+    reactions: Array.isArray(this.reactions)
+      ? this.reactions
+          .filter((item) => item.userIds && item.userIds.length > 0)
+          .map((item) => ({
+            emoji: item.emoji,
+            count: item.userIds.length,
+            userIds: item.userIds.map((uid) => String(uid)),
+          }))
+      : [],
+    clientEventId: this.clientEventId || null,
     editedAt: this.editedAt,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,

@@ -8,6 +8,12 @@ import { Problem } from '../models/Problem.js';
 import { Workspace } from '../models/Workspace.js';
 import { WorkspaceInvitation } from '../models/WorkspaceInvitation.js';
 import { WorkspaceMember } from '../models/WorkspaceMember.js';
+import {
+  getUnreadNotificationCount,
+  listUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../services/notificationService.js';
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -227,7 +233,7 @@ export async function getAllAccessibleEvidence(req, res, next) {
 export async function getMyNotifications(req, res, next) {
   try {
     const workspaceIds = await resolveAccessibleWorkspaceIds(req.user);
-    const [invitations, activity] = await Promise.all([
+    const [invitations, activity, inbox] = await Promise.all([
       WorkspaceInvitation.find({
         email: req.user.email.toLowerCase(),
         status: INVITATION_STATUS.PENDING,
@@ -240,6 +246,7 @@ export async function getMyNotifications(req, res, next) {
         .populate('workspaceId', 'name')
         .sort({ createdAt: -1 })
         .limit(30),
+      listUserNotifications(req.user._id, { limit: 40 }),
     ]);
 
     sendData(res, {
@@ -248,12 +255,57 @@ export async function getMyNotifications(req, res, next) {
         workspaceName: invite.workspaceId?.name || 'Workspace',
         workspaceDomain: invite.workspaceId?.domain || 'other',
       })),
+      notifications: inbox.notifications,
+      unreadCount: inbox.unreadCount,
       activity: activity.map((entry) => ({
         ...entry.toSafeJSON(),
         workspaceId: String(entry.workspaceId?._id || entry.workspaceId),
         workspaceName: entry.workspaceId?.name || 'Workspace',
       })),
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getUnreadCount(req, res, next) {
+  try {
+    const unreadCount = await getUnreadNotificationCount(req.user._id);
+    sendData(res, { unreadCount });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchNotificationRead(req, res, next) {
+  try {
+    const notification = await markNotificationRead(
+      req.user._id,
+      req.validatedParams.notificationId,
+    );
+    if (!notification) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Notification not found',
+          requestId: req.id,
+          details: null,
+        },
+      });
+      return;
+    }
+    const unreadCount = await getUnreadNotificationCount(req.user._id);
+    sendData(res, { notification, unreadCount });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postReadAllNotifications(req, res, next) {
+  try {
+    const markedCount = await markAllNotificationsRead(req.user._id);
+    sendData(res, { markedCount, unreadCount: 0 });
   } catch (error) {
     next(error);
   }

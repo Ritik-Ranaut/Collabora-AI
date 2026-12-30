@@ -37,6 +37,27 @@ export async function fetchNotifications(signal) {
   return data;
 }
 
+export async function markNotificationRead(notificationId) {
+  const { data } = await apiRequest(`/api/v1/notifications/${notificationId}/read`, {
+    method: 'PATCH',
+  });
+  return data;
+}
+
+export async function markAllNotificationsRead() {
+  const { data } = await apiRequest('/api/v1/notifications/read-all', {
+    method: 'POST',
+  });
+  return data;
+}
+
+export async function fetchWorkspacePresence(workspaceId, signal) {
+  const { data } = await apiRequest(`/api/v1/workspaces/${workspaceId}/presence`, {
+    signal,
+  });
+  return data.online;
+}
+
 // Workspaces
 export async function fetchWorkspaces(
   { scope = 'mine', status = 'active', domain, search } = {},
@@ -312,12 +333,31 @@ export async function fetchComments(workspaceId, problemId, signal) {
   return data.comments;
 }
 
-export async function createComment(workspaceId, problemId, body) {
+export async function createComment(workspaceId, problemId, payload) {
+  const body =
+    typeof payload === 'string'
+      ? { body: payload, clientEventId: crypto.randomUUID() }
+      : {
+          ...payload,
+          clientEventId: payload.clientEventId || crypto.randomUUID(),
+        };
+
   const { data } = await apiRequest(
     `/api/v1/workspaces/${workspaceId}/problems/${problemId}/comments`,
     {
       method: 'POST',
-      body: { body },
+      body,
+    },
+  );
+  return data.comment;
+}
+
+export async function toggleCommentReaction(workspaceId, problemId, commentId, emoji) {
+  const { data } = await apiRequest(
+    `/api/v1/workspaces/${workspaceId}/problems/${problemId}/comments/${commentId}/reactions`,
+    {
+      method: 'POST',
+      body: { emoji },
     },
   );
   return data.comment;
