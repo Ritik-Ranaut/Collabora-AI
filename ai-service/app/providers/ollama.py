@@ -11,7 +11,12 @@ from app.providers.base import (
     LLMResult,
     ProviderError,
 )
-from app.providers.gemini import _classify_error, _extract_usage, _is_retryable, _to_lc_messages
+from app.providers.gemini import (
+    _classify_error,
+    _extract_usage,
+    _is_retryable,
+    _to_lc_messages,
+)
 
 
 class OllamaLLMProvider(LLMProvider):

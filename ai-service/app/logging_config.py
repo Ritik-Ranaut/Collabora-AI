@@ -53,9 +53,7 @@ def configure_logging(app_env: str, level: str = "INFO") -> None:
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     handler = logging.StreamHandler()
     handler.setFormatter(
-        RedactingJsonFormatter()
-        if app_env == "production"
-        else RedactingTextFormatter()
+        RedactingJsonFormatter() if app_env == "production" else RedactingTextFormatter()
     )
     root.handlers.clear()
     root.addHandler(handler)

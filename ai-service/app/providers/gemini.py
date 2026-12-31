@@ -56,7 +56,12 @@ def _classify_error(exc: Exception, provider_name: str) -> ProviderError:
     text = str(exc).lower()
     if "timeout" in text or isinstance(exc, TimeoutError):
         return ProviderTimeoutError(provider_name)
-    if "429" in text or "rate limit" in text or "quota" in text or "resourceexhausted" in text:
+    if (
+        "429" in text
+        or "rate limit" in text
+        or "quota" in text
+        or "resourceexhausted" in text
+    ):
         return ProviderRateLimitError(provider_name)
     return ProviderError(
         f"{provider_name} request failed: {exc.__class__.__name__}",

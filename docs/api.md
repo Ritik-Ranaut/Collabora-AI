@@ -151,11 +151,19 @@ All endpoints require `Authorization: Bearer <accessToken>` and verify workspace
 
 ## FastAPI routes
 
-| Method | Path                  | Auth           | Response                                                 |
-| ------ | --------------------- | -------------- | -------------------------------------------------------- |
-| `GET`  | `/health`             | No             | Process is up                                            |
-| `GET`  | `/ready`              | No             | `200` when the checkpoint store answers. Otherwise `503` |
-| `GET`  | `/internal/v1/health` | Internal token | Same dependency report, plus library versions            |
+| Method   | Path                            | Auth           | Response                                                        |
+| -------- | ------------------------------- | -------------- | --------------------------------------------------------------- |
+| `GET`    | `/health`                       | No             | Process is up                                                   |
+| `GET`    | `/ready`                        | No             | `200` when the checkpoint store answers. Otherwise `503`        |
+| `GET`    | `/internal/v1/health`           | Internal token | Same dependency report, plus library versions                   |
+| `GET`    | `/api/v1/llm/status`            | Internal token | Active LLM/embedding providers, config status, vector mode      |
+| `GET`    | `/api/v1/tools`                 | Internal token | Registered LangChain tool definitions and schemas               |
+| `POST`   | `/api/v1/llm/chat`              | Internal token | Configurable LLM completion, prompt templates & structured JSON |
+| `POST`   | `/api/v1/documents/process`     | Internal token | Extract, split, embed, and store base64 or raw text documents   |
+| `POST`   | `/api/v1/documents/upload`      | Internal token | Extract, split, embed, and store multipart PDF/DOCX/TXT/CSV     |
+| `DELETE` | `/api/v1/documents/:documentId` | Internal token | Delete workspace-scoped document chunks                         |
+| `POST`   | `/api/v1/knowledge/search`      | Internal token | Workspace-scoped semantic search with relevance scores          |
+| `POST`   | `/api/v1/rag/query`             | Internal token | Grounded RAG query with source verification & confidence        |
 
 AI `data.status` is `ok` when both the checkpoint store and Redis answer, `degraded` when only the checkpoint store answers, and `down` when checkpoints are unavailable. Readiness follows the checkpoint store only.
 

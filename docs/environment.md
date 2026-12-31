@@ -47,6 +47,14 @@ Service `.env` files are optional overrides:
 | `SMTP_HOST` / `SMTP_PORT`    | Node.js             | SMTP host and port when `EMAIL_TRANSPORT=smtp`                         |
 | `SMTP_SECURE` / `SMTP_USER`  | Node.js             | SMTP TLS flag and username                                             |
 | `SMTP_PASS`                  | Node.js             | SMTP password                                                          |
+| `LLM_PROVIDER`               | FastAPI             | Default LLM provider (`gemini` or `ollama`)                            |
+| `GEMINI_API_KEY`             | FastAPI             | Google Gemini API key (free tier supported; optional)                  |
+| `GEMINI_MODEL`               | FastAPI             | Default Gemini model name                                              |
+| `OLLAMA_BASE_URL`            | FastAPI             | Local Ollama server URL when `LLM_PROVIDER=ollama`                     |
+| `OLLAMA_MODEL`               | FastAPI             | Local Ollama chat model name                                           |
+| `EMBEDDING_PROVIDER`         | FastAPI             | `local_hash` (default, offline), `gemini`, or `ollama`                 |
+| `VECTOR_SEARCH_MODE`         | FastAPI             | `local_cosine` (self-hosted MongoDB) or `atlas_vector_search`          |
+| `RAG_MIN_RELEVANCE_SCORE`    | FastAPI             | Minimum cosine score required for grounded RAG evidence                |
 
 ## Rules
 

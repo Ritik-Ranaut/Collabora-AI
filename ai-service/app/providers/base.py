@@ -16,7 +16,9 @@ class ProviderError(AIServiceError):
         retryable: bool = False,
         details=None,
     ) -> None:
-        super().__init__(status_code=status_code, code=code, message=message, details=details)
+        super().__init__(
+            status_code=status_code, code=code, message=message, details=details
+        )
         self.retryable = retryable
 
 

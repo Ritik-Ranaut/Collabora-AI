@@ -1,9 +1,13 @@
 [project]
 name = "collabora-ai-service"
-version = "0.1.0"
+version = "0.2.0"
 description = "COLLABORA AI workflow service"
 requires-python = ">=3.11"
 readme = "README.md"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 90

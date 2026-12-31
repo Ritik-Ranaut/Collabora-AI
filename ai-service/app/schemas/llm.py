@@ -25,11 +25,14 @@ class ChatRequest(BaseModel):
     max_retries: int | None = Field(default=None, ge=0, le=5)
     # Optional JSON Schema dict to enforce structured output parsing.
     response_schema: dict[str, Any] | None = None
-    prompt_template: Literal[
-        "problem_framing",
-        "evidence_summary",
-        "structured_analysis",
-    ] | None = None
+    prompt_template: (
+        Literal[
+            "problem_framing",
+            "evidence_summary",
+            "structured_analysis",
+        ]
+        | None
+    ) = None
     template_variables: dict[str, str] = Field(default_factory=dict)
 
 
