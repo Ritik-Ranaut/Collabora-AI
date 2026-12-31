@@ -241,8 +241,16 @@ describe('COLLABORA AI real-time collaboration & Yjs CRDT', () => {
 
     assert.equal(oscarLeakedTyping, false);
 
-    sAlice.disconnect();
+    // Disconnecting while typing must clear the stale typing indicator for teammates.
+    const clearedTyping = waitForEvent(
+      sAlice,
+      'typing:update',
+      (p) => p.userId === bob.user.id && p.isTyping === false,
+    );
     sBob.disconnect();
+    await clearedTyping;
+
+    sAlice.disconnect();
     sOscar.disconnect();
   });
 
@@ -411,14 +419,14 @@ describe('COLLABORA AI real-time collaboration & Yjs CRDT', () => {
     Y.applyUpdate(docBob, decodeBytes(bobUpdatePayload.update));
     assert.equal(docBob.getText('content').toString(), 'Line 1: ');
 
-    // Bob disconnects; Alice continues editing while Bob is offline.
+    // Bob disconnects; BOTH Alice and Bob make offline edits concurrently.
     sBob.disconnect();
 
     let aliceOfflineEdit;
     docAlice.once('update', (u) => {
       aliceOfflineEdit = u;
     });
-    docAlice.getText('content').insert(8, 'Verified by Alice while Bob offline.');
+    docAlice.getText('content').insert(8, 'Verified by Alice. ');
     await emitAck(sAlice, 'yjs:update', {
       workspaceId,
       problemId,
@@ -427,7 +435,11 @@ describe('COLLABORA AI real-time collaboration & Yjs CRDT', () => {
       eventId: 'yjs-evt-2',
     });
 
-    // Bob reconnects and syncs with state vector -> converges identically!
+    // Bob also edits locally while offline.
+    docBob.getText('content').insert(8, '[Bob offline note] ');
+
+    // Bob reconnects and performs bidirectional state-vector sync.
+    const aliceGetsBobOffline = waitForEvent(sAlice, 'yjs:update');
     sBob = await connectSocket(bob.token);
     const resync = await emitAck(sBob, 'yjs:join', {
       workspaceId,
@@ -437,10 +449,28 @@ describe('COLLABORA AI real-time collaboration & Yjs CRDT', () => {
     });
     assert.equal(resync.ok, true);
     Y.applyUpdate(docBob, decodeBytes(resync.update));
+
+    const serverVector = decodeBytes(resync.stateVector);
+    const missingOnServer = Y.encodeStateAsUpdate(docBob, serverVector);
+    assert.ok(missingOnServer.length > 2);
+    const pushAck = await emitAck(sBob, 'yjs:update', {
+      workspaceId,
+      problemId,
+      docKey: 'notes',
+      update: encodeBytes(missingOnServer),
+      eventId: 'yjs-evt-bob-reconnect',
+    });
+    assert.equal(pushAck.ok, true);
+
+    const bobToAlice = await aliceGetsBobOffline;
+    Y.applyUpdate(docAlice, decodeBytes(bobToAlice.update));
+
     assert.equal(
       docBob.getText('content').toString(),
       docAlice.getText('content').toString(),
     );
+    assert.ok(docAlice.getText('content').toString().includes('Verified by Alice.'));
+    assert.ok(docAlice.getText('content').toString().includes('[Bob offline note]'));
 
     // Flush and confirm durable persistence in MongoDB CollaborativeDoc.
     await flushAllDocs();
@@ -454,7 +484,7 @@ describe('COLLABORA AI real-time collaboration & Yjs CRDT', () => {
     Y.applyUpdate(restoredDoc, new Uint8Array(persisted.state));
     assert.equal(
       restoredDoc.getText('content').toString(),
-      'Line 1: Verified by Alice while Bob offline.',
+      docAlice.getText('content').toString(),
     );
 
     sAlice.disconnect();

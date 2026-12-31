@@ -679,69 +679,69 @@ export function WorkspaceDetailPage() {
                     : null;
 
                   return (
-                  <li
-                    key={m.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            presence ? 'bg-ok' : 'bg-line'
-                          }`}
-                          title={presence ? 'Online' : 'Offline'}
-                        />
-                        <p className="text-sm font-medium text-ink">
-                          {m.user?.fullName || 'Member'}
+                    <li
+                      key={m.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              presence ? 'bg-ok' : 'bg-line'
+                            }`}
+                            title={presence ? 'Online' : 'Offline'}
+                          />
+                          <p className="text-sm font-medium text-ink">
+                            {m.user?.fullName || 'Member'}
+                          </p>
+                          <span className="font-mono text-[10px] uppercase text-muted">
+                            {presence ? 'online' : 'offline'}
+                          </span>
+                          {viewingProblem ? (
+                            <Link
+                              to={`/workspaces/${workspaceId}/problems/${viewingProblem.id}`}
+                              className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent hover:underline"
+                            >
+                              Viewing: {viewingProblem.title}
+                            </Link>
+                          ) : null}
+                        </div>
+                        <p className="font-mono text-xs text-muted">
+                          {m.user?.email} · Joined {formatDate(m.joinedAt)}
                         </p>
-                        <span className="font-mono text-[10px] uppercase text-muted">
-                          {presence ? 'online' : 'offline'}
-                        </span>
-                        {viewingProblem ? (
-                          <Link
-                            to={`/workspaces/${workspaceId}/problems/${viewingProblem.id}`}
-                            className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent hover:underline"
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {isAdmin ? (
+                          <Select
+                            aria-label={`Role for ${m.user?.fullName}`}
+                            value={m.role}
+                            onChange={(event) =>
+                              roleMutation.mutate({
+                                memberId: m.id,
+                                role: event.target.value,
+                              })
+                            }
+                            className="h-8 w-28 text-xs"
                           >
-                            Viewing: {viewingProblem.title}
-                          </Link>
+                            <option value="admin">Admin</option>
+                            <option value="member">Member</option>
+                            <option value="viewer">Viewer</option>
+                          </Select>
+                        ) : (
+                          <Badge>{m.role}</Badge>
+                        )}
+                        {isAdmin || m.userId === user?.id ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Remove member"
+                            onClick={() => removeMemberMutation.mutate(m.id)}
+                          >
+                            <Trash2 className="h-4 w-4 text-muted hover:text-down" />
+                          </Button>
                         ) : null}
                       </div>
-                      <p className="font-mono text-xs text-muted">
-                        {m.user?.email} · Joined {formatDate(m.joinedAt)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {isAdmin ? (
-                        <Select
-                          aria-label={`Role for ${m.user?.fullName}`}
-                          value={m.role}
-                          onChange={(event) =>
-                            roleMutation.mutate({
-                              memberId: m.id,
-                              role: event.target.value,
-                            })
-                          }
-                          className="h-8 w-28 text-xs"
-                        >
-                          <option value="admin">Admin</option>
-                          <option value="member">Member</option>
-                          <option value="viewer">Viewer</option>
-                        </Select>
-                      ) : (
-                        <Badge>{m.role}</Badge>
-                      )}
-                      {isAdmin || m.userId === user?.id ? (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Remove member"
-                          onClick={() => removeMemberMutation.mutate(m.id)}
-                        >
-                          <Trash2 className="h-4 w-4 text-muted hover:text-down" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </li>
+                    </li>
                   );
                 })}
               </ul>
