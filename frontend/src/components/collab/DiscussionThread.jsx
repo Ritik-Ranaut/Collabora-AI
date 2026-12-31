@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AtSign,
@@ -42,6 +42,13 @@ export function DiscussionThread({
   const [editBody, setEditBody] = useState('');
   const [error, setError] = useState('');
   const typingTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(typingTimerRef.current);
+      emitTypingStop?.();
+    };
+  }, [emitTypingStop]);
 
   const invalidate = () => {
     queryClient.invalidateQueries({
@@ -291,6 +298,10 @@ export function DiscussionThread({
               placeholder="Write a message, reply, or @mention a teammate..."
               value={body}
               onChange={handleBodyChange}
+              onBlur={() => {
+                clearTimeout(typingTimerRef.current);
+                emitTypingStop?.();
+              }}
             />
 
             {members.length > 1 ? (

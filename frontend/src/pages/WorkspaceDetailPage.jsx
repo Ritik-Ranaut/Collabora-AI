@@ -104,7 +104,7 @@ export function WorkspaceDetailPage() {
   const [settingsFeedback, setSettingsFeedback] = useState(null);
 
   const { connected: liveConnected, onlineMembers } = useWorkspaceRealtime(workspaceId);
-  const onlineIds = new Set(onlineMembers.map((m) => m.userId));
+  const onlineByUserId = new Map(onlineMembers.map((m) => [m.userId, m]));
 
   useEffect(() => {
     setActiveWorkspaceId(workspaceId);
@@ -672,25 +672,39 @@ export function WorkspaceDetailPage() {
             </CardHeader>
             <CardContent>
               <ul className="divide-y divide-line">
-                {members.map((m) => (
+                {members.map((m) => {
+                  const presence = onlineByUserId.get(m.userId);
+                  const viewingProblem = presence?.problemId
+                    ? problems.find((p) => p.id === presence.problemId)
+                    : null;
+
+                  return (
                   <li
                     key={m.id}
                     className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`h-2 w-2 rounded-full ${
-                            onlineIds.has(m.userId) ? 'bg-ok' : 'bg-line'
+                            presence ? 'bg-ok' : 'bg-line'
                           }`}
-                          title={onlineIds.has(m.userId) ? 'Online' : 'Offline'}
+                          title={presence ? 'Online' : 'Offline'}
                         />
                         <p className="text-sm font-medium text-ink">
                           {m.user?.fullName || 'Member'}
                         </p>
                         <span className="font-mono text-[10px] uppercase text-muted">
-                          {onlineIds.has(m.userId) ? 'online' : 'offline'}
+                          {presence ? 'online' : 'offline'}
                         </span>
+                        {viewingProblem ? (
+                          <Link
+                            to={`/workspaces/${workspaceId}/problems/${viewingProblem.id}`}
+                            className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent hover:underline"
+                          >
+                            Viewing: {viewingProblem.title}
+                          </Link>
+                        ) : null}
                       </div>
                       <p className="font-mono text-xs text-muted">
                         {m.user?.email} · Joined {formatDate(m.joinedAt)}
@@ -728,7 +742,8 @@ export function WorkspaceDetailPage() {
                       ) : null}
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </CardContent>
           </Card>

@@ -70,12 +70,38 @@ export function useYjsDoc({ workspaceId, problemId, docKey, readOnly = false }) 
           return;
         }
 
+        // 1. Apply any updates the client missed while offline.
         if (ack.update) {
           const remoteBytes = base64ToUint8(ack.update);
           if (remoteBytes.length > 0) {
             Y.applyUpdate(ydoc, remoteBytes, 'remote');
           }
         }
+
+        // 2. Push back any local CRDT edits made while offline (bidirectional sync).
+        if (!readOnly && ack.stateVector) {
+          const serverVector = base64ToUint8(ack.stateVector);
+          const missingOnServer = Y.encodeStateAsUpdate(ydoc, serverVector);
+          // Empty Yjs updates are 2 bytes ([0, 0]); only emit when actual ops exist.
+          if (missingOnServer.length > 2) {
+            socket.emit(
+              'yjs:update',
+              {
+                workspaceId,
+                problemId,
+                docKey,
+                update: uint8ToBase64(missingOnServer),
+                eventId: crypto.randomUUID(),
+              },
+              (upAck) => {
+                if (upAck?.ok) {
+                  setSyncState('synced');
+                }
+              },
+            );
+          }
+        }
+
         setDocReady(true);
         setSyncState('synced');
       });

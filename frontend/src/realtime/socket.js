@@ -12,7 +12,11 @@ export function connectRealtime(token = null) {
     reconnectionDelay: 1000,
     reconnectionDelayMax: 8000,
     transports: ['websocket', 'polling'],
-    auth: token ? { token } : undefined,
+    // Always pull the latest rotated in-memory access token on reconnect.
+    auth: (callback) => {
+      const liveToken = token ? useAuthStore.getState().accessToken || token : null;
+      callback(liveToken ? { token: liveToken } : {});
+    },
   });
 }
 
@@ -159,6 +163,12 @@ export function useWorkspaceRealtime(workspaceId, problemId = null) {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     };
 
+    const invalidateOperational = () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    };
+
     socket.on('connect', joinWorkspace);
     socket.on('disconnect', onDisconnect);
     socket.on('presence:update', onPresenceUpdate);
@@ -168,6 +178,10 @@ export function useWorkspaceRealtime(workspaceId, problemId = null) {
     socket.on('evidence:updated', invalidateEvidence);
     socket.on('comment:created', invalidateComments);
     socket.on('activity:created', invalidateActivity);
+    socket.on('solution:updated', invalidateOperational);
+    socket.on('approval:updated', invalidateOperational);
+    socket.on('task:updated', invalidateOperational);
+    socket.on('agent:event', invalidateOperational);
 
     return () => {
       if (problemId) {

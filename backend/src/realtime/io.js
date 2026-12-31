@@ -145,6 +145,7 @@ export function attachRealtime(httpServer) {
       socket.data.sessionId = String(session._id);
       socket.data.workspaces = new Set();
       socket.data.docs = new Set();
+      socket.data.typingByWorkspace = new Map();
       next();
     } catch {
       socket.data.user = null;
@@ -205,6 +206,17 @@ export function attachRealtime(httpServer) {
     socket.on('workspace:leave', async (raw) => {
       const data = parsePayload(workspaceJoinSchema, raw);
       if (!user || !data) return;
+      const typingProblemId = socket.data.typingByWorkspace?.get(data.workspaceId);
+      if (typingProblemId) {
+        socket.to(workspaceRoom(data.workspaceId)).emit('typing:update', {
+          workspaceId: data.workspaceId,
+          problemId: typingProblemId,
+          userId: String(user._id),
+          fullName: user.fullName,
+          isTyping: false,
+        });
+        socket.data.typingByWorkspace.delete(data.workspaceId);
+      }
       await socket.leave(workspaceRoom(data.workspaceId));
       socket.data.workspaces?.delete(data.workspaceId);
       await removeSocketPresence(data.workspaceId, socket.id);
@@ -223,6 +235,17 @@ export function attachRealtime(httpServer) {
     socket.on('problem:blur', async (raw) => {
       const data = parsePayload(problemFocusSchema, raw);
       if (!user || !data || !socket.data.workspaces?.has(data.workspaceId)) return;
+      const typingProblemId = socket.data.typingByWorkspace?.get(data.workspaceId);
+      if (typingProblemId) {
+        socket.to(workspaceRoom(data.workspaceId)).emit('typing:update', {
+          workspaceId: data.workspaceId,
+          problemId: typingProblemId,
+          userId: String(user._id),
+          fullName: user.fullName,
+          isTyping: false,
+        });
+        socket.data.typingByWorkspace.delete(data.workspaceId);
+      }
       await updateSocketPresence(data.workspaceId, socket.id, {
         problemId: null,
         typingInProblemId: null,
@@ -233,6 +256,7 @@ export function attachRealtime(httpServer) {
     socket.on('typing:start', async (raw) => {
       const data = parsePayload(typingSchema, raw);
       if (!user || !data || !socket.data.workspaces?.has(data.workspaceId)) return;
+      socket.data.typingByWorkspace?.set(data.workspaceId, data.problemId);
       await updateSocketPresence(data.workspaceId, socket.id, {
         typingInProblemId: data.problemId,
       });
@@ -248,6 +272,7 @@ export function attachRealtime(httpServer) {
     socket.on('typing:stop', async (raw) => {
       const data = parsePayload(typingSchema, raw);
       if (!user || !data || !socket.data.workspaces?.has(data.workspaceId)) return;
+      socket.data.typingByWorkspace?.delete(data.workspaceId);
       await updateSocketPresence(data.workspaceId, socket.id, {
         typingInProblemId: null,
       });
@@ -290,6 +315,7 @@ export function attachRealtime(httpServer) {
           clientEventId: data.clientEventId,
         });
 
+        socket.data.typingByWorkspace?.delete(data.workspaceId);
         await updateSocketPresence(data.workspaceId, socket.id, {
           typingInProblemId: null,
         });
@@ -457,9 +483,20 @@ export function attachRealtime(httpServer) {
     socket.on('disconnect', async () => {
       if (user && socket.data.workspaces) {
         for (const workspaceId of socket.data.workspaces) {
+          const typingProblemId = socket.data.typingByWorkspace?.get(workspaceId);
+          if (typingProblemId) {
+            socket.to(workspaceRoom(workspaceId)).emit('typing:update', {
+              workspaceId,
+              problemId: typingProblemId,
+              userId: String(user._id),
+              fullName: user.fullName,
+              isTyping: false,
+            });
+          }
           await removeSocketPresence(workspaceId, socket.id);
           await broadcastPresence(workspaceId);
         }
+        socket.data.typingByWorkspace?.clear();
       }
       if (user && socket.data.docs) {
         for (const room of socket.data.docs) {
@@ -502,4 +539,20 @@ export function emitWorkspaceHint(workspaceId, eventName, payload = {}) {
     workspaceId: String(workspaceId),
     time: new Date().toISOString(),
   });
+}
+
+export function emitSolutionUpdate(workspaceId, payload = {}) {
+  emitWorkspaceHint(workspaceId, 'solution:updated', payload);
+}
+
+export function emitApprovalEvent(workspaceId, payload = {}) {
+  emitWorkspaceHint(workspaceId, 'approval:updated', payload);
+}
+
+export function emitTaskEvent(workspaceId, payload = {}) {
+  emitWorkspaceHint(workspaceId, 'task:updated', payload);
+}
+
+export function emitAgentEvent(workspaceId, payload = {}) {
+  emitWorkspaceHint(workspaceId, 'agent:event', payload);
 }
