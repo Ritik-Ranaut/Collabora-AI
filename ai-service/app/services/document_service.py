@@ -45,6 +45,24 @@ def detect_file_type(filename: str) -> SupportedFileType:
     return file_type
 
 
+_DOCX_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+
+
+def _validate_file_signature(raw_bytes: bytes, file_type: SupportedFileType) -> None:
+    if file_type == "pdf" and not raw_bytes.startswith(b"%PDF-"):
+        raise AIServiceError(
+            415,
+            "INVALID_FILE_SIGNATURE",
+            "File content does not match a valid PDF header",
+        )
+    if file_type == "docx" and not raw_bytes.startswith(_DOCX_MAGIC_PREFIXES):
+        raise AIServiceError(
+            415,
+            "INVALID_FILE_SIGNATURE",
+            "File content does not match a valid DOCX archive header",
+        )
+
+
 def extract_documents(
     raw_bytes: bytes, file_type: SupportedFileType, filename: str
 ) -> list[Document]:
@@ -58,6 +76,8 @@ def extract_documents(
             "PAYLOAD_TOO_LARGE",
             f"Document exceeds the {limit_mb} MB limit",
         )
+
+    _validate_file_signature(raw_bytes, file_type)
 
     try:
         if file_type == "pdf":
@@ -208,7 +228,14 @@ def process_and_index_document(
         separators=["\n\n", "\n", ". ", " ", ""],
     )
     split_docs = splitter.split_documents(base_docs)
-    texts = [doc.page_content for doc in split_docs]
+    texts = [doc.page_content for doc in split_docs if doc.page_content.strip()]
+    if not texts:
+        raise AIServiceError(
+            422,
+            "NO_EXTRACTABLE_TEXT",
+            "No readable text could be extracted from the uploaded document",
+        )
+    split_docs = [doc for doc in split_docs if doc.page_content.strip()]
     embeddings = embedder.embed_documents(texts)
     dimensions = len(embeddings[0]) if embeddings else 0
 

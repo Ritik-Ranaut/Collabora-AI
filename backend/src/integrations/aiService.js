@@ -87,6 +87,19 @@ function validateOrThrow(schema, payload) {
   return result.data;
 }
 
+function sanitizeDetails(details) {
+  if (!details) return null;
+  if (typeof details === 'string') return sanitize(details);
+  if (Array.isArray(details)) {
+    return details.map((item) =>
+      typeof item === 'string'
+        ? sanitize(item)
+        : { ...item, msg: item?.msg ? sanitize(String(item.msg)) : item?.msg },
+    );
+  }
+  return details;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -103,7 +116,15 @@ export async function callAiService(
     token = env.internalServiceToken,
   } = {},
 ) {
-  const url = `${baseUrl.replace(/\/$/, '')}${route}`;
+  if (!baseUrl || !String(baseUrl).trim() || !token || !String(token).trim()) {
+    throw new AppError(
+      503,
+      'AI_SERVICE_UNCONFIGURED',
+      'AI service URL or internal service token is not configured',
+    );
+  }
+
+  const url = `${String(baseUrl).replace(/\/$/, '')}${route}`;
   let attempt = 0;
 
   while (attempt <= maxRetries) {
@@ -144,7 +165,7 @@ export async function callAiService(
         response.status >= 400 ? response.status : 502,
         errCode,
         errMessage,
-        payload?.error?.details || null,
+        sanitizeDetails(payload?.error?.details),
       );
     } catch (error) {
       if (error instanceof AppError) {

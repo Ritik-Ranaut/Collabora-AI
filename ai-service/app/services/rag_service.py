@@ -1,6 +1,8 @@
 import re
 import time
 
+from langchain_core.runnables import Runnable, RunnableLambda
+
 from app.config import settings
 from app.prompts.templates import render_prompt
 from app.providers.base import EmbeddingProvider, LLMProvider
@@ -145,6 +147,8 @@ def _verify_citations(
     if invalid_ids:
         for bad_id in invalid_ids:
             cleaned_answer = cleaned_answer.replace(f"[{bad_id}]", "")
+        cleaned_answer = re.sub(r"[ \t]{2,}", " ", cleaned_answer)
+        cleaned_answer = re.sub(r"[ \t]+([.,;:!?])", r"\1", cleaned_answer)
 
     citations = [
         SourceCitation(
@@ -165,6 +169,113 @@ def _verify_citations(
     return cleaned_answer.strip(), citations
 
 
+def build_rag_chain(
+    *,
+    vector_store: KnowledgeVectorStore,
+    embedding_provider: EmbeddingProvider | None = None,
+    llm_provider: LLMProvider | None = None,
+) -> Runnable[RagQueryRequest, RagQueryResponse]:
+    """Build a reusable LangChain Runnable retrieval-and-verification pipeline."""
+
+    def _retrieve(req: RagQueryRequest) -> dict:
+        started = time.perf_counter()
+        search_resp = search_knowledge(
+            KnowledgeSearchRequest(
+                workspace_id=req.workspace_id,
+                query=req.question,
+                problem_id=req.problem_id,
+                document_ids=req.document_ids,
+                top_k=req.top_k,
+                min_score=req.min_score,
+            ),
+            vector_store=vector_store,
+            embedding_provider=embedding_provider,
+        )
+        confidence = _classify_confidence(search_resp.results)
+        retrieval_meta = {
+            "search_mode": search_resp.search_mode,
+            "embedding_provider": search_resp.embedding_provider,
+            "embedding_model": search_resp.embedding_model,
+            "total_candidates": search_resp.total_candidates,
+            "retrieved_count": len(search_resp.results),
+            "min_score": (
+                req.min_score if req.min_score is not None else settings.rag_min_score
+            ),
+        }
+        return {
+            "request": req,
+            "started": started,
+            "search_resp": search_resp,
+            "confidence": confidence,
+            "retrieval_meta": retrieval_meta,
+        }
+
+    def _generate_and_verify(state: dict) -> RagQueryResponse:
+        req: RagQueryRequest = state["request"]
+        started: float = state["started"]
+        search_resp: KnowledgeSearchResponse = state["search_resp"]
+        confidence: ConfidenceSummary = state["confidence"]
+        retrieval_meta: dict = state["retrieval_meta"]
+
+        # Refuse to fabricate an answer when workspace evidence is insufficient.
+        if not search_resp.results:
+            return RagQueryResponse(
+                workspace_id=req.workspace_id,
+                question=req.question,
+                answer=(
+                    "Insufficient evidence in this workspace to answer the question. "
+                    "Upload relevant documents or lower the relevance threshold."
+                ),
+                sufficient_evidence=False,
+                confidence=confidence,
+                citations=[],
+                retrieved_chunks=[],
+                retrieval_metadata=retrieval_meta,
+                provider=None,
+                model=None,
+                usage=TokenUsage(),
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+
+        context = _assemble_context(search_resp.results)
+        messages = render_prompt(
+            "grounded_rag",
+            {"context": context, "question": req.question},
+        )
+        provider = llm_provider or get_llm_provider(req.provider)
+        llm_result = provider.invoke(
+            messages,
+            model=req.model,
+            temperature=(
+                req.temperature
+                if req.temperature is not None
+                else settings.llm_temperature
+            ),
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
+        )
+        verified_answer, citations = _verify_citations(
+            llm_result.content, search_resp.results
+        )
+
+        return RagQueryResponse(
+            workspace_id=req.workspace_id,
+            question=req.question,
+            answer=verified_answer,
+            sufficient_evidence=True,
+            confidence=confidence,
+            citations=citations,
+            retrieved_chunks=search_resp.results,
+            retrieval_metadata=retrieval_meta,
+            provider=llm_result.provider,
+            model=llm_result.model,
+            usage=llm_result.usage,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+    return RunnableLambda(_retrieve) | RunnableLambda(_generate_and_verify)
+
+
 def execute_rag_query(
     request: RagQueryRequest,
     *,
@@ -172,87 +283,9 @@ def execute_rag_query(
     embedding_provider: EmbeddingProvider | None = None,
     llm_provider: LLMProvider | None = None,
 ) -> RagQueryResponse:
-    started = time.perf_counter()
-
-    search_resp = search_knowledge(
-        KnowledgeSearchRequest(
-            workspace_id=request.workspace_id,
-            query=request.question,
-            problem_id=request.problem_id,
-            document_ids=request.document_ids,
-            top_k=request.top_k,
-            min_score=request.min_score,
-        ),
+    chain = build_rag_chain(
         vector_store=vector_store,
         embedding_provider=embedding_provider,
+        llm_provider=llm_provider,
     )
-
-    confidence = _classify_confidence(search_resp.results)
-    retrieval_meta = {
-        "search_mode": search_resp.search_mode,
-        "embedding_provider": search_resp.embedding_provider,
-        "embedding_model": search_resp.embedding_model,
-        "total_candidates": search_resp.total_candidates,
-        "retrieved_count": len(search_resp.results),
-        "min_score": (
-            request.min_score if request.min_score is not None else settings.rag_min_score
-        ),
-    }
-
-    # Refuse to fabricate an answer when workspace evidence is insufficient.
-    if not search_resp.results:
-        return RagQueryResponse(
-            workspace_id=request.workspace_id,
-            question=request.question,
-            answer=(
-                "Insufficient evidence in this workspace to answer the question. "
-                "Upload relevant documents or lower the relevance threshold."
-            ),
-            sufficient_evidence=False,
-            confidence=confidence,
-            citations=[],
-            retrieved_chunks=[],
-            retrieval_metadata=retrieval_meta,
-            provider=None,
-            model=None,
-            usage=TokenUsage(),
-            latency_ms=int((time.perf_counter() - started) * 1000),
-        )
-
-    context = _assemble_context(search_resp.results)
-    messages = render_prompt(
-        "grounded_rag",
-        {"context": context, "question": request.question},
-    )
-
-    provider = llm_provider or get_llm_provider(request.provider)
-    llm_result = provider.invoke(
-        messages,
-        model=request.model,
-        temperature=(
-            request.temperature
-            if request.temperature is not None
-            else settings.llm_temperature
-        ),
-        timeout_seconds=settings.llm_timeout_seconds,
-        max_retries=settings.llm_max_retries,
-    )
-
-    verified_answer, citations = _verify_citations(
-        llm_result.content, search_resp.results
-    )
-
-    return RagQueryResponse(
-        workspace_id=request.workspace_id,
-        question=request.question,
-        answer=verified_answer,
-        sufficient_evidence=True,
-        confidence=confidence,
-        citations=citations,
-        retrieved_chunks=search_resp.results,
-        retrieval_metadata=retrieval_meta,
-        provider=llm_result.provider,
-        model=llm_result.model,
-        usage=llm_result.usage,
-        latency_ms=int((time.perf_counter() - started) * 1000),
-    )
+    return chain.invoke(request)

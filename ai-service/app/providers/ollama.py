@@ -1,22 +1,11 @@
-import json
 from typing import Any
 
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from app.config import settings
-from app.providers.base import (
-    EmbeddingProvider,
-    LLMProvider,
-    LLMResult,
-    ProviderError,
-)
-from app.providers.gemini import (
-    _classify_error,
-    _extract_usage,
-    _is_retryable,
-    _to_lc_messages,
-)
+from app.providers.base import EmbeddingProvider, LLMProvider, LLMResult, ProviderError
+from app.providers.gemini import _classify_error, _invoke_lc_client, _is_retryable
 
 
 class OllamaLLMProvider(LLMProvider):
@@ -64,53 +53,14 @@ class OllamaLLMProvider(LLMProvider):
             temperature=temperature,
             timeout_seconds=timeout_seconds,
         )
-        lc_messages = _to_lc_messages(messages)
-        attempts = 0
-
-        @retry(
-            stop=stop_after_attempt(max(1, max_retries + 1)),
-            wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
-            retry=retry_if_exception(_is_retryable),
-            reraise=True,
-        )
-        def _call():
-            nonlocal attempts
-            attempts += 1
-            try:
-                if response_schema is not None:
-                    runnable = client.with_structured_output(
-                        response_schema, include_raw=True
-                    )
-                    output = runnable.invoke(lc_messages)
-                    raw_msg = output.get("raw")
-                    parsed = output.get("parsed")
-                    content = (
-                        json.dumps(parsed, ensure_ascii=True)
-                        if isinstance(parsed, dict)
-                        else str(getattr(raw_msg, "content", ""))
-                    )
-                    return content, parsed if isinstance(parsed, dict) else None, raw_msg
-
-                raw_msg = client.invoke(lc_messages)
-                content = (
-                    raw_msg.content
-                    if isinstance(raw_msg.content, str)
-                    else json.dumps(raw_msg.content, ensure_ascii=True)
-                )
-                return content, None, raw_msg
-            except ProviderError:
-                raise
-            except Exception as exc:
-                raise _classify_error(exc, "Ollama") from exc
-
-        content, structured, raw_msg = _call()
-        return LLMResult(
-            provider=self.name,
+        return _invoke_lc_client(
+            client=client,
+            provider_name=self.name,
+            display_name="Ollama",
             model=chosen_model,
-            content=content,
-            structured_output=structured,
-            usage=_extract_usage(raw_msg),
-            retries_used=max(0, attempts - 1),
+            messages=messages,
+            max_retries=max_retries,
+            response_schema=response_schema,
         )
 
 
@@ -136,14 +86,32 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
             )
         return self._client
 
+    @retry(
+        stop=stop_after_attempt(max(1, settings.llm_max_retries + 1)),
+        wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
+        retry=retry_if_exception(_is_retryable),
+        reraise=True,
+    )
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
         try:
             return self._get_client().embed_documents(texts)
+        except ProviderError:
+            raise
         except Exception as exc:
             raise _classify_error(exc, "Ollama Embeddings") from exc
 
+    @retry(
+        stop=stop_after_attempt(max(1, settings.llm_max_retries + 1)),
+        wait=wait_exponential(multiplier=0.5, min=0.5, max=4),
+        retry=retry_if_exception(_is_retryable),
+        reraise=True,
+    )
     def embed_query(self, text: str) -> list[float]:
         try:
             return self._get_client().embed_query(text)
+        except ProviderError:
+            raise
         except Exception as exc:
             raise _classify_error(exc, "Ollama Embeddings") from exc

@@ -12,6 +12,7 @@ process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-key-must-be-at-least-32-ch
 
 const {
   chatWithAi,
+  deleteDocumentFromAi,
   getAiProviderStatus,
   processDocumentWithAi,
   queryRagWithAi,
@@ -21,6 +22,7 @@ const {
 let server;
 let baseUrl;
 let searchAttempts = 0;
+let chatAttempts = 0;
 
 describe('Node.js internal AI service client', () => {
   before(async () => {
@@ -48,11 +50,36 @@ describe('Node.js internal AI service client', () => {
       }
 
       if (req.url === '/api/v1/llm/chat') {
+        chatAttempts += 1;
+        if (body.prompt === 'FAIL_503') {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              success: false,
+              error: { code: 'PROVIDER_UNCONFIGURED', message: 'Missing key' },
+            }),
+          );
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             success: true,
             data: { provider: 'gemini', model: 'gemini-2.0-flash', content: body.prompt },
+          }),
+        );
+        return;
+      }
+
+      if (
+        req.method === 'DELETE' &&
+        req.url.startsWith('/api/v1/documents/doc%201?workspace_id=ws-1')
+      ) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            data: { workspace_id: 'ws-1', document_id: 'doc 1', deleted_chunks: 3 },
           }),
         );
         return;
@@ -178,5 +205,27 @@ describe('Node.js internal AI service client', () => {
         }),
       (err) => err.statusCode === 504 && err.code === 'AI_SERVICE_TIMEOUT',
     );
+
+    // Missing token/baseUrl fails fast without firing a request.
+    await assert.rejects(
+      () => getAiProviderStatus('req-noconf', { baseUrl, token: '   ' }),
+      (err) => err.statusCode === 503 && err.code === 'AI_SERVICE_UNCONFIGURED',
+    );
+
+    // LLM chat must NOT double-retry on 503 (retries are owned by AI service).
+    chatAttempts = 0;
+    await assert.rejects(
+      () => chatWithAi({ prompt: 'FAIL_503' }, 'req-no-retry', { baseUrl }),
+      (err) => err.statusCode === 503 && err.code === 'PROVIDER_UNCONFIGURED',
+    );
+    assert.equal(chatAttempts, 1);
+
+    // deleteDocumentFromAi URL-encodes document IDs and validates inputs.
+    await assert.rejects(
+      () => deleteDocumentFromAi('', 'ws-1', 'req-del-bad', { baseUrl }),
+      (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR',
+    );
+    const deleted = await deleteDocumentFromAi('doc 1', 'ws-1', 'req-del', { baseUrl });
+    assert.equal(deleted.deleted_chunks, 3);
   });
 });

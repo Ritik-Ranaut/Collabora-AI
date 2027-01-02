@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 
+from app.config import settings
+from app.errors import AIServiceError
 from app.providers.factory import provider_status
 from app.schemas.documents import DocumentProcessRequest
 from app.schemas.llm import ChatRequest
@@ -67,7 +69,14 @@ async def process_document_upload(
     title: str | None = Form(default=None),
     source_url: str | None = Form(default=None),
 ) -> dict:
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(settings.max_upload_bytes + 1)
+    if len(raw_bytes) > settings.max_upload_bytes:
+        limit_mb = round(settings.max_upload_bytes / (1024 * 1024), 1)
+        raise AIServiceError(
+            413,
+            "PAYLOAD_TOO_LARGE",
+            f"Document exceeds the {limit_mb} MB limit",
+        )
     result = process_and_index_document(
         workspace_id=workspace_id,
         problem_id=problem_id,

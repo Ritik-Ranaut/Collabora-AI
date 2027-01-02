@@ -20,6 +20,7 @@ os.environ.setdefault("EMBEDDING_PROVIDER", "local_hash")
 os.environ.setdefault("GEMINI_API_KEY", "")
 
 from app.config import settings
+from app.errors import AIServiceError
 from app.logging_config import redact_secrets
 from app.main import create_app
 from app.prompts.templates import render_prompt
@@ -27,9 +28,12 @@ from app.providers.base import (
     LLMProvider,
     LLMResult,
     MissingCredentialsError,
+    ProviderAuthError,
+    ProviderRateLimitError,
     ProviderTimeoutError,
+    StructuredOutputError,
 )
-from app.providers.gemini import GeminiLLMProvider
+from app.providers.gemini import GeminiLLMProvider, _classify_error, _invoke_lc_client
 from app.providers.local_embeddings import LocalHashEmbeddingProvider
 from app.schemas.llm import ChatRequest, TokenUsage
 from app.schemas.rag import KnowledgeSearchRequest, RagQueryRequest
@@ -38,7 +42,11 @@ from app.services.document_service import (
     process_and_index_document,
 )
 from app.services.llm_service import run_chat
-from app.services.rag_service import execute_rag_query, search_knowledge
+from app.services.rag_service import (
+    build_rag_chain,
+    execute_rag_query,
+    search_knowledge,
+)
 from app.services.vector_store import KnowledgeVectorStore
 from app.tools.interfaces import ToolRegistry, build_knowledge_search_tool
 
@@ -271,7 +279,7 @@ def test_rag_workspace_isolation_dedupe_and_citation_verification():
         assert search_a.results[0].workspace_id == "ws-alpha"
         assert "Confidential" not in search_a.results[0].content
 
-        # RAG strips fabricated citation [S99] and keeps verified [S1].
+        # RAG strips fabricated citation [S99], cleans spacing, and keeps [S1].
         stub_llm = _StubLLMProvider(
             reply=(
                 "Night-flush passive ventilation cut peak cooling load by 22% [S1]. "
@@ -290,8 +298,56 @@ def test_rag_workspace_isolation_dedupe_and_citation_verification():
         )
         assert rag_res.sufficient_evidence is True
         assert "[S99]" not in rag_res.answer
+        assert " ." not in rag_res.answer
+        assert "  " not in rag_res.answer
         assert [c.source_id for c in rag_res.citations] == ["S1"]
         assert rag_res.citations[0].document_id == "doc-alpha"
+
+        # Reusable LangChain Runnable RAG chain works identically.
+        chain = build_rag_chain(
+            vector_store=store,
+            embedding_provider=embedder,
+            llm_provider=stub_llm,
+        )
+        chain_res = chain.invoke(
+            RagQueryRequest(
+                workspace_id="ws-alpha",
+                question="What reduced peak cooling load?",
+                min_score=0.05,
+            )
+        )
+        assert chain_res.sufficient_evidence is True
+        assert chain_res.citations[0].document_id == "doc-alpha"
+
+        # Filtering by problem_id and document_ids scopes retrieval accurately.
+        miss_problem = search_knowledge(
+            KnowledgeSearchRequest(
+                workspace_id="ws-alpha",
+                problem_id="prob-other",
+                query="cooling energy reduction",
+                min_score=0.05,
+            ),
+            vector_store=store,
+            embedding_provider=embedder,
+        )
+        assert miss_problem.results == []
+
+        # Delete isolation: workspace beta cannot delete workspace alpha's document.
+        deleted_wrong_ws = store.delete_document_chunks(
+            workspace_id="ws-beta",
+            document_id="doc-alpha",
+        )
+        assert deleted_wrong_ws == 0
+        still_present = search_knowledge(
+            KnowledgeSearchRequest(
+                workspace_id="ws-alpha",
+                query="cooling energy reduction",
+                min_score=0.05,
+            ),
+            vector_store=store,
+            embedding_provider=embedder,
+        )
+        assert len(still_present.results) == 1
 
         # Insufficient evidence skips LLM entirely (zero fabricated answers).
         unused_llm = _StubLLMProvider(reply="Should never be called")
@@ -395,3 +451,108 @@ def test_fastapi_internal_endpoints_and_auth():
         assert tools_resp.status_code == 200
         names = [t["name"] for t in tools_resp.json()["data"]["tools"]]
         assert "knowledge_search" in names
+
+        # Multipart upload rejects spoofed PDF header with 415.
+        spoofed = client.post(
+            "/api/v1/documents/upload",
+            headers=INTERNAL_HEADERS,
+            data={"workspace_id": "ws-test", "document_id": "doc-spoof"},
+            files={"file": ("fake.pdf", b"not-actually-a-pdf", "application/pdf")},
+        )
+        assert spoofed.status_code == 415
+        assert spoofed.json()["error"]["code"] == "INVALID_FILE_SIGNATURE"
+
+        # Multipart upload enforces max upload byte cap with 413.
+        with patch.object(settings, "max_upload_bytes", 16):
+            too_big = client.post(
+                "/api/v1/documents/upload",
+                headers=INTERNAL_HEADERS,
+                data={"workspace_id": "ws-test", "document_id": "doc-big"},
+                files={"file": ("big.txt", b"x" * 32, "text/plain")},
+            )
+            assert too_big.status_code == 413
+            assert too_big.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_provider_error_classification_retries_and_structured_output_error():
+    auth_err = _classify_error(Exception("401 API_KEY_INVALID"), "Google Gemini")
+    assert isinstance(auth_err, ProviderAuthError)
+    assert auth_err.status_code == 401
+    assert auth_err.retryable is False
+
+    rl_err = _classify_error(Exception("429 ResourceExhausted quota"), "Google Gemini")
+    assert isinstance(rl_err, ProviderRateLimitError)
+    assert rl_err.retryable is True
+
+    # Retries transient timeout once and succeeds on second attempt.
+    class _FlakyClient:
+        def __init__(self):
+            self.calls = 0
+
+        def invoke(self, _messages):
+            self.calls += 1
+            if self.calls == 1:
+                raise TimeoutError("temporary timeout")
+
+            class _Msg:
+                content = "Recovered response"
+                usage_metadata = {
+                    "input_tokens": 5,
+                    "output_tokens": 3,
+                    "total_tokens": 8,
+                }
+                response_metadata = {}
+
+            return _Msg()
+
+    flaky = _FlakyClient()
+    result = _invoke_lc_client(
+        client=flaky,
+        provider_name="gemini",
+        display_name="Google Gemini",
+        model="gemini-2.0-flash",
+        messages=[("user", "ping")],
+        max_retries=1,
+        response_schema=None,
+    )
+    assert flaky.calls == 2
+    assert result.retries_used == 1
+    assert result.usage.total_tokens == 8
+
+    # Structured output parsing error fails loudly instead of returning None.
+    class _BadStructuredRunnable:
+        def invoke(self, _messages):
+            return {"raw": None, "parsed": None, "parsing_error": ValueError("bad json")}
+
+    class _BadStructuredClient:
+        def with_structured_output(self, _schema, include_raw=True):
+            assert include_raw is True
+            return _BadStructuredRunnable()
+
+    with pytest.raises(StructuredOutputError) as exc_info:
+        _invoke_lc_client(
+            client=_BadStructuredClient(),
+            provider_name="gemini",
+            display_name="Google Gemini",
+            model="gemini-2.0-flash",
+            messages=[("user", "extract")],
+            max_retries=0,
+            response_schema={"type": "object"},
+        )
+    assert exc_info.value.code == "STRUCTURED_OUTPUT_PARSE_ERROR"
+
+
+def test_document_signature_and_empty_validation():
+    with pytest.raises(AIServiceError) as empty_exc:
+        extract_documents(b"", "txt", "empty.txt")
+    assert empty_exc.value.status_code == 400
+    assert empty_exc.value.code == "EMPTY_FILE"
+
+    with pytest.raises(AIServiceError) as docx_exc:
+        extract_documents(b"plain text disguised as docx", "docx", "fake.docx")
+    assert docx_exc.value.status_code == 415
+    assert docx_exc.value.code == "INVALID_FILE_SIGNATURE"
+
+    embedder = LocalHashEmbeddingProvider(dimensions=128)
+    assert embedder.embed_documents([]) == []
+    assert len(embedder.embed_query("   ")) == 128

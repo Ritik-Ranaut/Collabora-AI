@@ -52,6 +52,26 @@ class ProviderRateLimitError(ProviderError):
         )
 
 
+class ProviderAuthError(ProviderError):
+    def __init__(self, provider: str) -> None:
+        super().__init__(
+            f"{provider} authentication failed. Verify provider credentials.",
+            status_code=401,
+            code="PROVIDER_AUTH_ERROR",
+            retryable=False,
+        )
+
+
+class StructuredOutputError(ProviderError):
+    def __init__(self, provider: str) -> None:
+        super().__init__(
+            f"{provider} returned output that did not match the requested schema.",
+            status_code=502,
+            code="STRUCTURED_OUTPUT_PARSE_ERROR",
+            retryable=False,
+        )
+
+
 @dataclass
 class LLMResult:
     provider: str
