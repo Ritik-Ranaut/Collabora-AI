@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.agents.base import AgentDependencies
 from app.api.health import router as health_router
 from app.api.internal import router as internal_router
 from app.api.v1 import router as v1_router
@@ -12,6 +13,7 @@ from app.logging_config import configure_logging
 from app.schemas.rag import KnowledgeSearchRequest
 from app.services.rag_service import search_knowledge
 from app.services.vector_store import KnowledgeVectorStore
+from app.tools.agent_tools import build_csv_analyzer_tool
 from app.tools.interfaces import ToolRegistry, build_knowledge_search_tool
 from app.workflows.checkpointer import CheckpointStore
 
@@ -45,10 +47,16 @@ async def lifespan(app: FastAPI):
             ).model_dump()
         )
     )
+    registry.register(build_csv_analyzer_tool())
 
     app.state.checkpoint_store = store
     app.state.vector_store = vector_store
     app.state.tool_registry = registry
+    app.state.agent_deps = AgentDependencies(
+        tool_registry=registry,
+        vector_store=vector_store,
+    )
+    app.state.workflow_graph = None
     yield
     vector_store.close()
     store.close()

@@ -14,9 +14,13 @@ const {
   chatWithAi,
   deleteDocumentFromAi,
   getAiProviderStatus,
+  getWorkflowDiagramFromAi,
+  getWorkflowStateFromAi,
   processDocumentWithAi,
   queryRagWithAi,
+  resumeWorkflowWithAi,
   searchKnowledgeWithAi,
+  startWorkflowWithAi,
 } = await import('../src/integrations/aiService.js');
 
 let server;
@@ -136,6 +140,54 @@ describe('Node.js internal AI service client', () => {
         return;
       }
 
+      if (req.url === '/api/v1/workflows/graph/diagram') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            data: { format: 'mermaid', diagram: 'graph TD; A-->B;' },
+          }),
+        );
+        return;
+      }
+
+      if (req.url === '/api/v1/workflows/run') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            data: {
+              thread_id: body.thread_id || 'wf-1',
+              workflow_status: 'awaiting_approval',
+              interrupted: true,
+            },
+          }),
+        );
+        return;
+      }
+
+      if (req.method === 'GET' && req.url === '/api/v1/workflows/wf-1') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            data: { thread_id: 'wf-1', workflow_status: 'awaiting_approval' },
+          }),
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && req.url === '/api/v1/workflows/wf-1/resume') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            data: { thread_id: 'wf-1', workflow_status: 'completed' },
+          }),
+        );
+        return;
+      }
+
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: false, error: { code: 'NOT_FOUND' } }));
     });
@@ -227,5 +279,38 @@ describe('Node.js internal AI service client', () => {
     );
     const deleted = await deleteDocumentFromAi('doc 1', 'ws-1', 'req-del', { baseUrl });
     assert.equal(deleted.deleted_chunks, 3);
+
+    // Multi-agent workflow client methods validate inputs and round-trip cleanly.
+    const diagram = await getWorkflowDiagramFromAi('req-wf-diag', { baseUrl });
+    assert.equal(diagram.format, 'mermaid');
+
+    const started = await startWorkflowWithAi(
+      {
+        thread_id: 'wf-1',
+        workspace_id: 'ws-1',
+        problem_id: 'prob-1',
+        title: 'Cooling load reduction',
+        description: 'Peak cooling demand strains transit hubs.',
+      },
+      'req-wf-run',
+      { baseUrl },
+    );
+    assert.equal(started.workflow_status, 'awaiting_approval');
+
+    const snapshot = await getWorkflowStateFromAi('wf-1', 'req-wf-get', { baseUrl });
+    assert.equal(snapshot.thread_id, 'wf-1');
+
+    await assert.rejects(
+      () =>
+        resumeWorkflowWithAi('wf-1', { decision: 'invalid' }, 'req-wf-bad', { baseUrl }),
+      (err) => err.statusCode === 422 && err.code === 'VALIDATION_ERROR',
+    );
+    const resumed = await resumeWorkflowWithAi(
+      'wf-1',
+      { decision: 'approved', reviewer_id: 'u-1' },
+      'req-wf-resume',
+      { baseUrl },
+    );
+    assert.equal(resumed.workflow_status, 'completed');
   });
 });

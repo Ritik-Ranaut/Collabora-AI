@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 
 from app.config import settings
@@ -6,6 +8,7 @@ from app.providers.factory import provider_status
 from app.schemas.documents import DocumentProcessRequest
 from app.schemas.llm import ChatRequest
 from app.schemas.rag import KnowledgeSearchRequest, RagQueryRequest
+from app.schemas.workflows import WorkflowResumeRequest, WorkflowRunRequest
 from app.security import require_internal_token
 from app.services.document_service import (
     decode_base64_payload,
@@ -15,6 +18,14 @@ from app.services.llm_service import run_chat
 from app.services.rag_service import execute_rag_query, search_knowledge
 from app.services.vector_store import KnowledgeVectorStore
 from app.tools.interfaces import ToolRegistry
+from app.workflows.multi_agent_graph import (
+    compile_multi_agent_graph,
+    get_graph_mermaid,
+    get_workflow_state,
+    resume_workflow,
+    start_workflow,
+)
+from app.workflows.state import ProblemContext, WorkspaceContext
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_internal_token)])
 
@@ -120,3 +131,104 @@ def knowledge_search(payload: KnowledgeSearchRequest, request: Request) -> dict:
 def rag_query(payload: RagQueryRequest, request: Request) -> dict:
     response = execute_rag_query(payload, vector_store=_vector_store(request))
     return {"success": True, "data": response.model_dump()}
+
+
+def _workflow_graph(request: Request):
+    graph = getattr(request.app.state, "workflow_graph", None)
+    if graph is not None:
+        return graph
+
+    store = request.app.state.checkpoint_store
+    store.ensure()
+    if store.saver is None:
+        raise AIServiceError(
+            503,
+            "CHECKPOINT_STORE_UNAVAILABLE",
+            "Persistent workflow checkpoint store is unavailable.",
+        )
+
+    graph = compile_multi_agent_graph(
+        deps=request.app.state.agent_deps,
+        checkpointer=store.saver,
+    )
+    request.app.state.workflow_graph = graph
+    return graph
+
+
+@router.get("/workflows/graph/diagram")
+def workflow_diagram(request: Request) -> dict:
+    from langgraph.checkpoint.memory import MemorySaver
+
+    graph = getattr(request.app.state, "workflow_graph", None)
+    if graph is None:
+        graph = compile_multi_agent_graph(
+            deps=request.app.state.agent_deps,
+            checkpointer=MemorySaver(),
+        )
+    return {
+        "success": True,
+        "data": {"format": "mermaid", "diagram": get_graph_mermaid(graph)},
+    }
+
+
+@router.post("/workflows/run")
+def workflow_run(payload: WorkflowRunRequest, request: Request) -> dict:
+    graph = _workflow_graph(request)
+    thread_id = payload.thread_id or f"wf-{uuid4()}"
+    workspace = WorkspaceContext(
+        workspace_id=payload.workspace_id,
+        authorized_workspace_ids=payload.authorized_workspace_ids,
+        actor_id=payload.actor_id,
+        workspace_name=payload.workspace_name,
+    )
+    problem = ProblemContext(
+        problem_id=payload.problem_id,
+        title=payload.title,
+        description=payload.description,
+        domain=payload.domain,
+        objectives=payload.objectives,
+        constraints=payload.constraints,
+        stakeholders=payload.stakeholders,
+        document_ids=payload.document_ids,
+        raw_csv_data=payload.raw_csv_data,
+        csv_filename=payload.csv_filename,
+        metadata=payload.metadata,
+    )
+    data = start_workflow(
+        graph=graph,
+        thread_id=thread_id,
+        workspace=workspace,
+        problem=problem,
+        max_research_iterations=payload.max_research_iterations,
+        max_revisions=payload.max_revisions,
+        provider=payload.provider,
+        model=payload.model,
+        max_retries=payload.max_retries,
+        timeout_seconds=payload.timeout_seconds,
+    )
+    return {"success": True, "data": data}
+
+
+@router.get("/workflows/{thread_id}")
+def workflow_status(thread_id: str, request: Request) -> dict:
+    graph = _workflow_graph(request)
+    data = get_workflow_state(graph=graph, thread_id=thread_id)
+    return {"success": True, "data": data}
+
+
+@router.post("/workflows/{thread_id}/resume")
+def workflow_resume(
+    thread_id: str,
+    payload: WorkflowResumeRequest,
+    request: Request,
+) -> dict:
+    graph = _workflow_graph(request)
+    data = resume_workflow(
+        graph=graph,
+        thread_id=thread_id,
+        decision=payload.decision,
+        reviewer_id=payload.reviewer_id,
+        comment=payload.comment,
+        selected_option_id=payload.selected_option_id,
+    )
+    return {"success": True, "data": data}

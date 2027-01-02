@@ -71,6 +71,38 @@ const ragQuerySchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
 });
 
+const workflowRunSchema = z.object({
+  thread_id: z.string().min(1).max(160).optional(),
+  workspace_id: z.string().min(1).max(120),
+  authorized_workspace_ids: z.array(z.string().min(1)).optional(),
+  actor_id: z.string().max(120).optional().nullable(),
+  workspace_name: z.string().max(200).optional().nullable(),
+  problem_id: z.string().min(1).max(120),
+  title: z.string().min(1).max(300),
+  description: z.string().min(1).max(20000),
+  domain: z.string().max(120).optional().nullable(),
+  objectives: z.array(z.string()).optional(),
+  constraints: z.array(z.string()).optional(),
+  stakeholders: z.array(z.string()).optional(),
+  document_ids: z.array(z.string()).optional(),
+  raw_csv_data: z.string().max(200000).optional().nullable(),
+  csv_filename: z.string().max(255).optional().nullable(),
+  metadata: z.record(z.any()).optional(),
+  max_research_iterations: z.number().int().min(0).max(3).optional(),
+  max_revisions: z.number().int().min(0).max(2).optional(),
+  provider: z.enum(['gemini', 'ollama']).optional(),
+  model: z.string().max(120).optional(),
+  max_retries: z.number().int().min(0).max(4).optional(),
+  timeout_seconds: z.number().positive().max(180).optional(),
+});
+
+const workflowResumeSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'revision_requested']),
+  reviewer_id: z.string().max(120).optional().nullable(),
+  comment: z.string().max(4000).optional().nullable(),
+  selected_option_id: z.string().max(120).optional().nullable(),
+});
+
 function validateOrThrow(schema, payload) {
   const result = schema.safeParse(payload);
   if (!result.success) {
@@ -313,6 +345,61 @@ export async function queryRagWithAi(payload, requestId, clientOptions = {}) {
     requestId,
     maxRetries: 0,
     timeoutMs: 60000,
+    ...clientOptions,
+  });
+}
+
+export async function startWorkflowWithAi(payload, requestId, clientOptions = {}) {
+  const validated = validateOrThrow(workflowRunSchema, payload);
+  return callAiService('/api/v1/workflows/run', {
+    method: 'POST',
+    body: validated,
+    requestId,
+    maxRetries: 0,
+    timeoutMs: 120000,
+    ...clientOptions,
+  });
+}
+
+export async function resumeWorkflowWithAi(
+  threadId,
+  payload,
+  requestId,
+  clientOptions = {},
+) {
+  if (!threadId || !String(threadId).trim()) {
+    throw new AppError(422, 'VALIDATION_ERROR', 'threadId is required');
+  }
+  const validated = validateOrThrow(workflowResumeSchema, payload);
+  return callAiService(`/api/v1/workflows/${encodeURIComponent(threadId)}/resume`, {
+    method: 'POST',
+    body: validated,
+    requestId,
+    maxRetries: 0,
+    timeoutMs: 90000,
+    ...clientOptions,
+  });
+}
+
+export async function getWorkflowStateFromAi(threadId, requestId, clientOptions = {}) {
+  if (!threadId || !String(threadId).trim()) {
+    throw new AppError(422, 'VALIDATION_ERROR', 'threadId is required');
+  }
+  return callAiService(`/api/v1/workflows/${encodeURIComponent(threadId)}`, {
+    method: 'GET',
+    requestId,
+    maxRetries: 1,
+    timeoutMs: 10000,
+    ...clientOptions,
+  });
+}
+
+export async function getWorkflowDiagramFromAi(requestId, clientOptions = {}) {
+  return callAiService('/api/v1/workflows/graph/diagram', {
+    method: 'GET',
+    requestId,
+    maxRetries: 1,
+    timeoutMs: 5000,
     ...clientOptions,
   });
 }
