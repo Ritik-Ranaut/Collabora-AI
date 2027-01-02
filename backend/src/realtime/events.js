@@ -69,3 +69,20 @@ export const commentReactSocketSchema = z.object({
   commentId: objectIdSchema,
   emoji: z.enum(ALLOWED_REACTIONS),
 });
+
+export const workflowJoinSchema = z.object({
+  workspaceId: objectIdSchema,
+  workflowId: objectIdSchema,
+  afterSeq: z.number().int().min(0).optional(),
+});
+
+export const workflowLeaveSchema = z.object({
+  workspaceId: objectIdSchema,
+  workflowId: objectIdSchema,
+});
+
+export const workflowReplaySchema = z.object({
+  workspaceId: objectIdSchema,
+  workflowId: objectIdSchema,
+  afterSeq: z.number().int().min(0).default(0),
+});

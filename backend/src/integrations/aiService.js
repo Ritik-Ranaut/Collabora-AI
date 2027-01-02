@@ -403,3 +403,141 @@ export async function getWorkflowDiagramFromAi(requestId, clientOptions = {}) {
     ...clientOptions,
   });
 }
+
+export async function getWorkflowTopologyFromAi(requestId, clientOptions = {}) {
+  return callAiService('/api/v1/workflows/graph/topology', {
+    method: 'GET',
+    requestId,
+    maxRetries: 1,
+    timeoutMs: 5000,
+    ...clientOptions,
+  });
+}
+
+async function consumeNdjsonStream(
+  route,
+  {
+    body,
+    requestId,
+    signal,
+    onItem,
+    baseUrl = env.aiServiceUrl,
+    token = env.internalServiceToken,
+  } = {},
+) {
+  if (!baseUrl || !String(baseUrl).trim() || !token || !String(token).trim()) {
+    throw new AppError(
+      503,
+      'AI_SERVICE_UNCONFIGURED',
+      'AI service URL or internal service token is not configured',
+    );
+  }
+
+  const url = `${String(baseUrl).replace(/\/$/, '')}${route}`;
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/x-ndjson',
+        'Content-Type': 'application/json',
+        [INTERNAL_SERVICE_TOKEN_HEADER]: token,
+        [REQUEST_ID_HEADER]: requestId || 'backend-workflow-stream',
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new AppError(499, 'WORKFLOW_ABORTED', 'Workflow stream cancelled');
+    }
+    throw new AppError(
+      503,
+      'AI_SERVICE_UNAVAILABLE',
+      sanitize(error?.message || 'Could not reach AI workflow service'),
+    );
+  }
+
+  if (!response.ok || !response.body) {
+    const errPayload = await response.json().catch(() => null);
+    throw new AppError(
+      response.status >= 400 ? response.status : 502,
+      errPayload?.error?.code || 'AI_SERVICE_ERROR',
+      sanitize(
+        errPayload?.error?.message || `AI service stream returned ${response.status}`,
+      ),
+      sanitizeDetails(errPayload?.error?.details),
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const parsed = JSON.parse(trimmed);
+        if (onItem) {
+          await onItem(parsed);
+        }
+      }
+    }
+    const tail = buffer.trim();
+    if (tail) {
+      const parsed = JSON.parse(tail);
+      if (onItem) {
+        await onItem(parsed);
+      }
+    }
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new AppError(499, 'WORKFLOW_ABORTED', 'Workflow stream cancelled');
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamWorkflowWithAi(
+  payload,
+  { requestId, signal, onItem, ...clientOptions } = {},
+) {
+  const validated = validateOrThrow(workflowRunSchema, payload);
+  return consumeNdjsonStream('/api/v1/workflows/stream', {
+    body: validated,
+    requestId,
+    signal,
+    onItem,
+    ...clientOptions,
+  });
+}
+
+export async function streamResumeWorkflowWithAi(
+  threadId,
+  payload,
+  { requestId, signal, onItem, ...clientOptions } = {},
+) {
+  if (!threadId || !String(threadId).trim()) {
+    throw new AppError(422, 'VALIDATION_ERROR', 'threadId is required');
+  }
+  const validated = validateOrThrow(workflowResumeSchema, payload);
+  return consumeNdjsonStream(
+    `/api/v1/workflows/${encodeURIComponent(threadId)}/resume/stream`,
+    {
+      body: validated,
+      requestId,
+      signal,
+      onItem,
+      ...clientOptions,
+    },
+  );
+}

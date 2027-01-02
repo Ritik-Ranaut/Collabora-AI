@@ -64,6 +64,24 @@ import {
   workspaceIdParamsSchema,
 } from '../../validators/workspace.validators.js';
 
+import {
+  getEvents,
+  getTopology,
+  getWorkflow,
+  getWorkflows,
+  postCancelWorkflow,
+  postPauseWorkflow,
+  postResumeWorkflow,
+  postRetryWorkflow,
+  postWorkflow,
+} from '../../controllers/workflow.controller.js';
+import {
+  listWorkflowEventsQuerySchema,
+  listWorkflowsQuerySchema,
+  resumeWorkflowBodySchema,
+  startWorkflowBodySchema,
+  workflowParamsSchema,
+} from '../../validators/workflow.validators.js';
 import { sendData } from '../../http/respond.js';
 import { getWorkspacePresence } from '../../realtime/presenceStore.js';
 import { getDocSnapshotMeta } from '../../realtime/yjsManager.js';
@@ -264,6 +282,67 @@ workspaceRouter.get(
       next(error);
     }
   },
+);
+
+// Multi-agent AI Workflows (Control Room)
+workspaceRouter.get(
+  '/:workspaceId/workflows/topology',
+  validate({ params: workspaceIdParamsSchema }),
+  loadWorkspaceMembership,
+  getTopology,
+);
+workspaceRouter.get(
+  '/:workspaceId/workflows',
+  validate({ params: workspaceIdParamsSchema, query: listWorkflowsQuerySchema }),
+  loadWorkspaceMembership,
+  getWorkflows,
+);
+workspaceRouter.post(
+  '/:workspaceId/workflows',
+  validate({ params: workspaceIdParamsSchema, body: startWorkflowBodySchema }),
+  loadWorkspaceMembership,
+  requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
+  postWorkflow,
+);
+workspaceRouter.get(
+  '/:workspaceId/workflows/:workflowId',
+  validate({ params: workflowParamsSchema }),
+  loadWorkspaceMembership,
+  getWorkflow,
+);
+workspaceRouter.get(
+  '/:workspaceId/workflows/:workflowId/events',
+  validate({ params: workflowParamsSchema, query: listWorkflowEventsQuerySchema }),
+  loadWorkspaceMembership,
+  getEvents,
+);
+workspaceRouter.post(
+  '/:workspaceId/workflows/:workflowId/pause',
+  validate({ params: workflowParamsSchema }),
+  loadWorkspaceMembership,
+  requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
+  postPauseWorkflow,
+);
+workspaceRouter.post(
+  '/:workspaceId/workflows/:workflowId/resume',
+  validate({ params: workflowParamsSchema, body: resumeWorkflowBodySchema }),
+  loadWorkspaceMembership,
+  requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
+  postResumeWorkflow,
+);
+workspaceRouter.post(
+  '/:workspaceId/workflows/:workflowId/cancel',
+  validate({ params: workflowParamsSchema }),
+  loadWorkspaceMembership,
+  requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
+  postCancelWorkflow,
+);
+workspaceRouter.post(
+  '/:workspaceId/workflows/:workflowId/retry',
+  validate({ params: workflowParamsSchema }),
+  loadWorkspaceMembership,
+  requireWorkspaceRoles(WORKSPACE_ROLES.ADMIN, WORKSPACE_ROLES.MEMBER),
+  postRetryWorkflow,
 );
 
 // Durable Yjs collaborative document snapshot fallback

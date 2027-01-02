@@ -238,3 +238,108 @@ export function useWorkspaceRealtime(workspaceId, problemId = null) {
     sendSocketComment,
   };
 }
+
+/**
+ * Monitors a single multi-agent workflow run with live Socket.IO updates,
+ * deduplicated event sequencing, and automatic cursor-based replay on reconnect.
+ */
+export function useWorkflowRealtime(workspaceId, workflowId) {
+  const queryClient = useQueryClient();
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const lastSeqRef = useRef(0);
+  const [connected, setConnected] = useState(false);
+  const [replayedCount, setReplayedCount] = useState(0);
+  const [events, setEvents] = useState([]);
+
+  useEffect(() => {
+    lastSeqRef.current = 0;
+    setEvents([]);
+    setReplayedCount(0);
+
+    if (!workspaceId || !workflowId || !accessToken) {
+      setConnected(false);
+      return undefined;
+    }
+
+    const socket = connectRealtime(accessToken);
+
+    const mergeEvents = (incoming, { fromReplay = false } = {}) => {
+      if (!Array.isArray(incoming) || incoming.length === 0) return;
+      setEvents((prev) => {
+        const byId = new Map(prev.map((item) => [item.eventId, item]));
+        let added = 0;
+        for (const evt of incoming) {
+          if (!evt?.eventId) continue;
+          if (!byId.has(evt.eventId)) {
+            byId.set(evt.eventId, evt);
+            added += 1;
+          }
+          if (typeof evt.seq === 'number' && evt.seq > lastSeqRef.current) {
+            lastSeqRef.current = evt.seq;
+          }
+        }
+        if (fromReplay && added > 0) {
+          setReplayedCount((c) => c + added);
+        }
+        return Array.from(byId.values()).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      });
+    };
+
+    const joinAndReplay = () => {
+      socket.emit(
+        'workflow:join',
+        { workspaceId, workflowId, afterSeq: lastSeqRef.current },
+        (ack) => {
+          if (ack?.ok) {
+            setConnected(true);
+            if (Array.isArray(ack.events) && ack.events.length > 0) {
+              mergeEvents(ack.events, { fromReplay: lastSeqRef.current > 0 });
+            }
+            queryClient.invalidateQueries({
+              queryKey: ['workflow', workspaceId, workflowId],
+            });
+          } else {
+            setConnected(false);
+          }
+        },
+      );
+    };
+
+    const onDisconnect = () => setConnected(false);
+
+    const onWorkflowEvent = (evt) => {
+      if (evt?.workflowId !== workflowId) return;
+      mergeEvents([evt]);
+      queryClient.invalidateQueries({
+        queryKey: ['workflow', workspaceId, workflowId],
+      });
+    };
+
+    const onWorkflowUpdated = (payload) => {
+      if (payload?.workflowId === workflowId) {
+        queryClient.invalidateQueries({
+          queryKey: ['workflow', workspaceId, workflowId],
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ['workflows', workspaceId] });
+    };
+
+    socket.on('connect', joinAndReplay);
+    socket.on('disconnect', onDisconnect);
+    socket.on('workflow:event', onWorkflowEvent);
+    socket.on('workflow:updated', onWorkflowUpdated);
+
+    return () => {
+      socket.emit('workflow:leave', { workspaceId, workflowId });
+      socket.disconnect();
+      setConnected(false);
+    };
+  }, [workspaceId, workflowId, accessToken, queryClient]);
+
+  return {
+    connected,
+    events,
+    replayedCount,
+    lastSeq: lastSeqRef.current,
+  };
+}

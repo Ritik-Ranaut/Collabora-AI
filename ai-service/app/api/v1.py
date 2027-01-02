@@ -1,6 +1,8 @@
+import json
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.config import settings
 from app.errors import AIServiceError
@@ -21,9 +23,12 @@ from app.tools.interfaces import ToolRegistry
 from app.workflows.multi_agent_graph import (
     compile_multi_agent_graph,
     get_graph_mermaid,
+    get_graph_topology,
     get_workflow_state,
     resume_workflow,
     start_workflow,
+    stream_resume_workflow,
+    stream_workflow,
 )
 from app.workflows.state import ProblemContext, WorkspaceContext
 
@@ -169,6 +174,112 @@ def workflow_diagram(request: Request) -> dict:
         "success": True,
         "data": {"format": "mermaid", "diagram": get_graph_mermaid(graph)},
     }
+
+
+@router.get("/workflows/graph/topology")
+def workflow_topology(request: Request) -> dict:
+    from langgraph.checkpoint.memory import MemorySaver
+
+    graph = getattr(request.app.state, "workflow_graph", None)
+    if graph is None:
+        graph = compile_multi_agent_graph(
+            deps=request.app.state.agent_deps,
+            checkpointer=MemorySaver(),
+        )
+    return {"success": True, "data": get_graph_topology(graph)}
+
+
+def _ndjson_stream(iterator):
+    try:
+        for chunk in iterator:
+            yield json.dumps(chunk, ensure_ascii=True) + "\n"
+    except AIServiceError as exc:
+        yield (
+            json.dumps(
+                {
+                    "kind": "error",
+                    "error": {"code": exc.code, "message": exc.message},
+                },
+                ensure_ascii=True,
+            )
+            + "\n"
+        )
+    except Exception as exc:
+        yield (
+            json.dumps(
+                {
+                    "kind": "error",
+                    "error": {
+                        "code": "WORKFLOW_STREAM_ERROR",
+                        "message": exc.__class__.__name__,
+                    },
+                },
+                ensure_ascii=True,
+            )
+            + "\n"
+        )
+
+
+@router.post("/workflows/stream")
+def workflow_run_stream(payload: WorkflowRunRequest, request: Request):
+    graph = _workflow_graph(request)
+    thread_id = payload.thread_id or f"wf-{uuid4()}"
+    workspace = WorkspaceContext(
+        workspace_id=payload.workspace_id,
+        authorized_workspace_ids=payload.authorized_workspace_ids,
+        actor_id=payload.actor_id,
+        workspace_name=payload.workspace_name,
+    )
+    problem = ProblemContext(
+        problem_id=payload.problem_id,
+        title=payload.title,
+        description=payload.description,
+        domain=payload.domain,
+        objectives=payload.objectives,
+        constraints=payload.constraints,
+        stakeholders=payload.stakeholders,
+        document_ids=payload.document_ids,
+        raw_csv_data=payload.raw_csv_data,
+        csv_filename=payload.csv_filename,
+        metadata=payload.metadata,
+    )
+    gen = stream_workflow(
+        graph=graph,
+        thread_id=thread_id,
+        workspace=workspace,
+        problem=problem,
+        max_research_iterations=payload.max_research_iterations,
+        max_revisions=payload.max_revisions,
+        provider=payload.provider,
+        model=payload.model,
+        max_retries=payload.max_retries,
+        timeout_seconds=payload.timeout_seconds,
+    )
+    return StreamingResponse(
+        _ndjson_stream(gen),
+        media_type="application/x-ndjson",
+    )
+
+
+@router.post("/workflows/{thread_id}/resume/stream")
+def workflow_resume_stream(
+    thread_id: str,
+    payload: WorkflowResumeRequest,
+    request: Request,
+):
+    graph = _workflow_graph(request)
+    gen = stream_resume_workflow(
+        graph=graph,
+        thread_id=thread_id,
+        decision=payload.decision,
+        reviewer_id=payload.reviewer_id,
+        comment=payload.comment,
+        selected_option_id=payload.selected_option_id,
+    )
+    return StreamingResponse(
+        _ndjson_stream(gen),
+        media_type="application/x-ndjson",
+    )
 
 
 @router.post("/workflows/run")

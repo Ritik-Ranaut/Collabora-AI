@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from functools import partial
 from typing import Any
 
@@ -23,6 +24,12 @@ from app.agents.base import (
     now_perf,
 )
 from app.errors import AIServiceError
+from app.workflows.events import (
+    NODE_METADATA,
+    build_workflow_event,
+    extract_events_for_node_update,
+    extract_topology_from_graph,
+)
 from app.workflows.state import (
     ApprovalState,
     MultiAgentWorkflowState,
@@ -290,3 +297,213 @@ def get_workflow_state(*, graph, thread_id: str) -> dict[str, Any]:
 
 def get_graph_mermaid(graph) -> str:
     return graph.get_graph().draw_mermaid()
+
+
+def get_graph_topology(graph) -> dict[str, Any]:
+    return extract_topology_from_graph(graph)
+
+
+def _predict_next_nodes(node_id: str, node_output: dict[str, Any]) -> list[str]:
+    if node_id == "orchestrator_init":
+        return ["problem_analyst"]
+    if node_id == "problem_analyst":
+        return ["task_decomposition"]
+    if node_id == "task_decomposition":
+        return ["research_agent", "data_analyst"]
+    if node_id == "findings_aggregation":
+        return ["critical_reviewer"]
+    if node_id == "critical_reviewer":
+        fb = node_output.get("reviewer_feedback") or {}
+        if fb.get("decision") == "request_research" and node_output.get(
+            "pending_research_queries"
+        ):
+            return ["research_agent"]
+        return ["solution_planner"]
+    if node_id == "solution_planner":
+        return ["human_approval"]
+    return []
+
+
+def _stream_graph_execution(
+    *,
+    graph,
+    graph_input: Any,
+    thread_id: str,
+    workspace_id: str,
+    problem_id: str,
+    initial_events: list[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    config = {"configurable": {"thread_id": thread_id}}
+    for event in initial_events:
+        yield {"kind": "event", "event": event}
+
+    # Emit start for the entry node before streaming superstep updates.
+    if isinstance(graph_input, dict):
+        yield {
+            "kind": "event",
+            "event": build_workflow_event(
+                workspace_id=workspace_id,
+                problem_id=problem_id,
+                workflow_id=thread_id,
+                agent_id=NODE_METADATA["orchestrator_init"]["agent_id"],
+                event_type="agent.started",
+                payload={"node_id": "orchestrator_init", "status": "running"},
+            ),
+        }
+
+    for update in graph.stream(graph_input, config=config, stream_mode="updates"):
+        if not isinstance(update, dict):
+            continue
+
+        if "__interrupt__" in update:
+            raw_intr = update["__interrupt__"]
+            first = raw_intr[0] if isinstance(raw_intr, list | tuple) else raw_intr
+            intr_value = getattr(first, "value", first)
+            yield {
+                "kind": "event",
+                "event": build_workflow_event(
+                    workspace_id=workspace_id,
+                    problem_id=problem_id,
+                    workflow_id=thread_id,
+                    agent_id="master_orchestrator",
+                    event_type="approval.requested",
+                    payload={
+                        "node_id": "human_approval",
+                        "status": "awaiting_approval",
+                        "approval_prompt": intr_value,
+                    },
+                ),
+            }
+            continue
+
+        for node_id, node_output in update.items():
+            if not isinstance(node_output, dict):
+                continue
+            for evt in extract_events_for_node_update(
+                node_id=node_id,
+                node_output=node_output,
+                workspace_id=workspace_id,
+                problem_id=problem_id,
+                workflow_id=thread_id,
+            ):
+                yield {"kind": "event", "event": evt}
+
+            for next_node in _predict_next_nodes(node_id, node_output):
+                if next_node == "human_approval":
+                    continue
+                meta = NODE_METADATA.get(next_node, {})
+                yield {
+                    "kind": "event",
+                    "event": build_workflow_event(
+                        workspace_id=workspace_id,
+                        problem_id=problem_id,
+                        workflow_id=thread_id,
+                        agent_id=meta.get("agent_id", next_node),
+                        event_type="agent.started",
+                        payload={"node_id": next_node, "status": "running"},
+                    ),
+                }
+
+    snapshot = get_workflow_state(graph=graph, thread_id=thread_id)
+    yield {"kind": "snapshot", "snapshot": snapshot}
+
+
+def stream_workflow(
+    *,
+    graph,
+    thread_id: str,
+    workspace: WorkspaceContext,
+    problem: ProblemContext,
+    max_research_iterations: int = 2,
+    max_revisions: int = 1,
+    provider: str | None = None,
+    model: str | None = None,
+    max_retries: int = 2,
+    timeout_seconds: float = 30.0,
+) -> Iterator[dict[str, Any]]:
+    try:
+        initial_state = build_initial_state(
+            thread_id=thread_id,
+            workspace=workspace,
+            problem=problem,
+            max_research_iterations=max_research_iterations,
+            max_revisions=max_revisions,
+            provider=provider,
+            model=model,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
+        )
+    except PermissionError as exc:
+        raise AIServiceError(403, "WORKSPACE_ACCESS_DENIED", str(exc)) from exc
+
+    init_event = build_workflow_event(
+        workspace_id=workspace.workspace_id,
+        problem_id=problem.problem_id,
+        workflow_id=thread_id,
+        agent_id="master_orchestrator",
+        event_type="workflow.started",
+        payload={
+            "title": problem.title,
+            "has_csv": bool((problem.raw_csv_data or "").strip()),
+            "provider": provider,
+            "model": model,
+            "topology": get_graph_topology(graph),
+        },
+    )
+
+    yield from _stream_graph_execution(
+        graph=graph,
+        graph_input=initial_state,
+        thread_id=thread_id,
+        workspace_id=workspace.workspace_id,
+        problem_id=problem.problem_id,
+        initial_events=[init_event],
+    )
+
+
+def stream_resume_workflow(
+    *,
+    graph,
+    thread_id: str,
+    decision: str,
+    reviewer_id: str | None = None,
+    comment: str | None = None,
+    selected_option_id: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    config = {"configurable": {"thread_id": thread_id}}
+    snapshot = graph.get_state(config)
+    if not snapshot or not snapshot.values:
+        raise AIServiceError(404, "WORKFLOW_NOT_FOUND", "Workflow thread not found.")
+
+    values = dict(snapshot.values)
+    workspace_id = str((values.get("workspace") or {}).get("workspace_id") or "")
+    problem_id = str((values.get("problem") or {}).get("problem_id") or "")
+
+    resume_event = build_workflow_event(
+        workspace_id=workspace_id,
+        problem_id=problem_id,
+        workflow_id=thread_id,
+        agent_id="master_orchestrator",
+        event_type="workflow.resumed",
+        payload={
+            "decision": decision,
+            "reviewer_id": reviewer_id,
+            "comment": comment,
+            "selected_option_id": selected_option_id,
+        },
+    )
+
+    resume_payload = {
+        "decision": decision,
+        "reviewer_id": reviewer_id,
+        "comment": comment,
+        "selected_option_id": selected_option_id,
+    }
+    yield from _stream_graph_execution(
+        graph=graph,
+        graph_input=Command(resume=resume_payload),
+        thread_id=thread_id,
+        workspace_id=workspace_id,
+        problem_id=problem_id,
+        initial_events=[resume_event],
+    )

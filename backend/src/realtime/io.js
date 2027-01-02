@@ -7,6 +7,8 @@ import { WORKSPACE_ROLES } from '../constants/workspace.js';
 import { logger } from '../lib/logger.js';
 import { Session } from '../models/Session.js';
 import { User } from '../models/User.js';
+import { WorkflowEvent } from '../models/WorkflowEvent.js';
+import { WorkflowRun } from '../models/WorkflowRun.js';
 import { WorkspaceMember } from '../models/WorkspaceMember.js';
 import { createComment, toggleCommentReaction } from '../services/commentService.js';
 import {
@@ -19,6 +21,9 @@ import {
   commentSendSocketSchema,
   problemFocusSchema,
   typingSchema,
+  workflowJoinSchema,
+  workflowLeaveSchema,
+  workflowReplaySchema,
   workspaceJoinSchema,
   yjsAwarenessSchema,
   yjsJoinSchema,
@@ -47,6 +52,26 @@ function userRoom(userId) {
 
 function docRoom(workspaceId, problemId, docKey) {
   return `yjs:${workspaceId}:${problemId || 'workspace'}:${docKey}`;
+}
+
+function workflowRoom(workflowId) {
+  return `workflow:${workflowId}`;
+}
+
+function formatReplayEvent(doc) {
+  return {
+    eventId: doc.eventId,
+    seq: doc.seq,
+    workspaceId: String(doc.workspaceId),
+    problemId: String(doc.problemId),
+    workflowId: String(doc.workflowId),
+    agentId: doc.agentId || null,
+    eventType: doc.eventType,
+    timestamp: doc.timestamp
+      ? new Date(doc.timestamp).toISOString()
+      : new Date().toISOString(),
+    payload: doc.payload || {},
+  };
 }
 
 async function resolveWorkspaceRole(user, workspaceId) {
@@ -480,6 +505,100 @@ export function attachRealtime(httpServer) {
       });
     });
 
+    // Multi-agent workflow monitoring rooms & cursor-based event replay
+    socket.on('workflow:join', async (raw, callback) => {
+      const ack = typeof callback === 'function' ? callback : () => {};
+      const data = parsePayload(workflowJoinSchema, raw);
+      if (!user || !data) {
+        ack({ ok: false, error: 'VALIDATION_ERROR' });
+        return;
+      }
+
+      try {
+        const workspaceRole = await resolveWorkspaceRole(user, data.workspaceId);
+        if (!workspaceRole) {
+          ack({ ok: false, error: 'FORBIDDEN' });
+          return;
+        }
+
+        const wf = await WorkflowRun.findOne({
+          _id: data.workflowId,
+          workspaceId: data.workspaceId,
+        })
+          .select('status progress currentNode lastSeq')
+          .lean();
+
+        if (!wf) {
+          ack({ ok: false, error: 'NOT_FOUND' });
+          return;
+        }
+
+        await socket.join(workflowRoom(data.workflowId));
+
+        let replayedEvents = [];
+        if (typeof data.afterSeq === 'number') {
+          const docs = await WorkflowEvent.find({
+            workflowId: data.workflowId,
+            workspaceId: data.workspaceId,
+            seq: { $gt: data.afterSeq },
+          })
+            .sort({ seq: 1 })
+            .limit(500)
+            .lean();
+          replayedEvents = docs.map(formatReplayEvent);
+        }
+
+        ack({
+          ok: true,
+          workflowId: data.workflowId,
+          status: wf.status,
+          progress: wf.progress,
+          currentNode: wf.currentNode,
+          lastSeq: wf.lastSeq,
+          events: replayedEvents,
+        });
+      } catch (error) {
+        logger.error('workflow:join failed', { message: error.message });
+        ack({ ok: false, error: 'INTERNAL_ERROR' });
+      }
+    });
+
+    socket.on('workflow:leave', async (raw) => {
+      const data = parsePayload(workflowLeaveSchema, raw);
+      if (!user || !data) return;
+      await socket.leave(workflowRoom(data.workflowId));
+    });
+
+    socket.on('workflow:replay', async (raw, callback) => {
+      const ack = typeof callback === 'function' ? callback : () => {};
+      const data = parsePayload(workflowReplaySchema, raw);
+      if (!user || !data) {
+        ack({ ok: false, error: 'VALIDATION_ERROR' });
+        return;
+      }
+
+      try {
+        const workspaceRole = await resolveWorkspaceRole(user, data.workspaceId);
+        if (!workspaceRole) {
+          ack({ ok: false, error: 'FORBIDDEN' });
+          return;
+        }
+
+        const docs = await WorkflowEvent.find({
+          workflowId: data.workflowId,
+          workspaceId: data.workspaceId,
+          seq: { $gt: data.afterSeq },
+        })
+          .sort({ seq: 1 })
+          .limit(500)
+          .lean();
+        ack({ ok: true, events: docs.map(formatReplayEvent) });
+      } catch (error) {
+        logger.error('workflow:replay failed', { message: error.message });
+        ack({ ok: false, error: 'INTERNAL_ERROR' });
+      }
+    });
+
     socket.on('disconnect', async () => {
       if (user && socket.data.workspaces) {
         for (const workspaceId of socket.data.workspaces) {
@@ -555,4 +674,26 @@ export function emitTaskEvent(workspaceId, payload = {}) {
 
 export function emitAgentEvent(workspaceId, payload = {}) {
   emitWorkspaceHint(workspaceId, 'agent:event', payload);
+}
+
+export function emitWorkflowEvent(workspaceId, workflowId, event) {
+  if (!ioInstance || !workspaceId || !workflowId || !event) {
+    return;
+  }
+  ioInstance.to(workflowRoom(workflowId)).emit('workflow:event', event);
+  ioInstance.to(workspaceRoom(workspaceId)).emit('agent:event', event);
+}
+
+export function emitWorkflowUpdated(workspaceId, workflowId, summary = {}) {
+  if (!ioInstance || !workspaceId || !workflowId) {
+    return;
+  }
+  const payload = {
+    ...summary,
+    workspaceId: String(workspaceId),
+    workflowId: String(workflowId),
+    time: new Date().toISOString(),
+  };
+  ioInstance.to(workflowRoom(workflowId)).emit('workflow:updated', payload);
+  ioInstance.to(workspaceRoom(workspaceId)).emit('workflow:updated', payload);
 }

@@ -148,6 +148,12 @@ All endpoints require `Authorization: Bearer <accessToken>` and verify workspace
 | `GET`                      | `/api/v1/problems`                                                                  | Cross-workspace problem discovery & search                     |
 | `GET`                      | `/api/v1/evidence`                                                                  | Cross-workspace Knowledge Center evidence library              |
 | `GET`                      | `/api/v1/notifications`                                                             | Pending workspace invitations and recent activity              |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/workflows/topology`                                | Live compiled LangGraph nodes & edges for React Flow           |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/workflows`                                         | List workflow runs in workspace                                |
+| `POST`                     | `/api/v1/workspaces/:workspaceId/workflows`                                         | Launch coordinated multi-agent workflow (`202`)                |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/workflows/:workflowId`                             | Persisted workflow state, agent outputs, evidence & history    |
+| `GET`                      | `/api/v1/workspaces/:workspaceId/workflows/:workflowId/events?afterSeq=`            | Ordered persistent event replay log                            |
+| `POST`                     | `/api/v1/workspaces/:workspaceId/workflows/:workflowId/{pause,resume,cancel,retry}` | Control workflow lifecycle & submit human approval decision    |
 
 ## FastAPI routes
 
